@@ -1,0 +1,52 @@
+syntax = "proto3";
+
+package pb;
+
+option java_multiple_files = true;
+option java_package = "pb";
+option java_outer_classname = "Ops";
+
+message Definition {
+    repeated bytes def = 1;
+    map<string, OpMetadata> metadata = 2;
+    Source Source = 3;
+}
+
+message OpMetadata {
+    bool ignore_cache = 1;
+    string description = 2;
+    map<string, string> custom_text = 3;
+    repeated Range ranges = 4;
+}
+
+message Source {
+    map<string, Locations> locations = 1;
+    repeated SourceInfo infos = 2;
+}
+
+message Locations {
+    repeated Location locations = 1;
+}
+
+message Location {
+    int32 sourceIndex = 1;
+    repeated Range ranges = 2;
+}
+
+message Range {
+    Position start = 1;
+    Position end = 2;
+}
+
+message Position {
+    int32 line = 1;
+    int32 character = 2;
+}
+
+message SourceInfo {
+    string filename = 1;
+    bytes data = 2;
+    Definition definition = 3;
+    string language = 4;
+}
+

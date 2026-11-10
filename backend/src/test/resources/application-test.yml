@@ -1,0 +1,11 @@
+app:
+  jenkins:
+    url: http://localhost:8081
+    username: test-jenkins-service-user
+    api-token: test-jenkins-token-safe-for-testing
+    connect-timeout-ms: 5000
+    read-timeout-ms: 10000
+  build:
+    worker:
+      enabled: false
+

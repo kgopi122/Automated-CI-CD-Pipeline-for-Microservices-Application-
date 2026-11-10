@@ -1,0 +1,163 @@
+
+server:
+  port: ${SERVER_PORT:8080}
+  tomcat:
+    connection-timeout: ${SERVER_TOMCAT_CONNECTION_TIMEOUT:3000ms}
+    threads:
+      max: ${SERVER_TOMCAT_MAX_THREADS:200}
+      min-spare: ${SERVER_TOMCAT_MIN_SPARE_THREADS:10}
+
+spring:
+  application:
+    name: cicd-platform-backend
+
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:dev}
+
+  datasource:
+    url: jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3306}/${DB_NAME:cicd_platform}?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+    show-sql: false
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.MySQLDialect
+
+  task:
+    scheduling:
+      pool:
+        size: 4
+      thread-name-prefix: "cicd-scheduler-"
+      shutdown:
+        await-termination: true
+        await-termination-period: 10s
+
+  flyway:
+    enabled: true
+    baseline-on-migrate: true
+    locations: classpath:db/migration
+
+  security:
+    oauth2:
+      client:
+        registration:
+          github:
+            client-id: ${GITHUB_CLIENT_ID:placeholder_github_client_id}
+            client-secret: ${GITHUB_CLIENT_SECRET:placeholder_github_client_secret}
+            scope:
+              - read:user
+              - user:email
+              - repo
+              - admin:repo_hook
+
+app:
+  jwt:
+    secret: ${JWT_SECRET:placeholder_secret_key_at_least_256_bits_for_hmac_sha_256}
+    expiration-ms: ${JWT_EXPIRATION_MS:86400000}
+
+  encryption:
+    key: ${ENCRYPTION_KEY:0123456789abcdef0123456789abcdef}
+    version: 1
+
+  github:
+    api-url: ${GITHUB_API_URL:https://api.github.com}
+    webhook-secret: ${GITHUB_WEBHOOK_SECRET:placeholder_github_webhook_secret}
+
+    oauth:
+      client-id: ${GITHUB_CLIENT_ID:placeholder_github_client_id}
+      client-secret: ${GITHUB_CLIENT_SECRET:placeholder_github_client_secret}
+      redirect-uri: ${GITHUB_OAUTH_REDIRECT_URI:http://localhost:8080/api/auth/github/callback}
+      scope: ${GITHUB_OAUTH_SCOPE:read:user,user:email}
+
+    app:
+      id: ${GITHUB_APP_ID:1000}
+      private-key: ${GITHUB_APP_PRIVATE_KEY:}
+      client-id: ${GITHUB_APP_CLIENT_ID:${GITHUB_CLIENT_ID:placeholder_github_client_id}}
+      client-secret: ${GITHUB_APP_CLIENT_SECRET:${GITHUB_CLIENT_SECRET:placeholder_github_client_secret}}
+      name: ${GITHUB_APP_NAME:cicd-platform}
+
+  jenkins:
+    url: ${JENKINS_URL:http://localhost:8089}
+    username: ${JENKINS_USERNAME:}
+    api-token: ${JENKINS_API_TOKEN:}
+    connect-timeout-ms: ${JENKINS_CONNECT_TIMEOUT_MS:5000}
+    read-timeout-ms: ${JENKINS_READ_TIMEOUT_MS:10000}
+    stale-trigger-timeout-seconds: ${JENKINS_STALE_TRIGGER_TIMEOUT_SECONDS:300}
+
+  docker:
+    enabled: ${DOCKER_ENABLED:true}
+    host: ${DOCKER_HOST:}
+    tls-verify: ${DOCKER_TLS_VERIFY:false}
+    cert-path: ${DOCKER_CERT_PATH:}
+    connect-timeout-ms: ${DOCKER_CONNECT_TIMEOUT_MS:5000}
+    response-timeout-ms: ${DOCKER_RESPONSE_TIMEOUT_MS:30000}
+
+    builder:
+      enabled: ${DOCKER_BUILDER_ENABLED:true}
+      rootless: ${DOCKER_BUILDER_ROOTLESS:true}
+      workspace-base-dir: ${DOCKER_BUILDER_WORKSPACE_BASE_DIR:target/workspaces/builds}
+      max-concurrent-builds: ${DOCKER_BUILDER_MAX_CONCURRENT_BUILDS:3}
+      cpu-limit: ${DOCKER_BUILDER_CPU_LIMIT:2.0}
+      memory-limit-mb: ${DOCKER_BUILDER_MEMORY_LIMIT_MB:2048}
+      disk-limit-mb: ${DOCKER_BUILDER_DISK_LIMIT_MB:10240}
+      timeout-seconds: ${DOCKER_BUILDER_TIMEOUT_SECONDS:900}
+      network-mode: ${DOCKER_BUILDER_NETWORK_MODE:bridge}
+
+    buildkit:
+      enabled: ${DOCKER_BUILDKIT_ENABLED:true}
+      rootless: true
+      image: ${DOCKER_BUILDKIT_IMAGE:moby/buildkit:v0.18.2-rootless}
+      image-digest: ${DOCKER_BUILDKIT_IMAGE_DIGEST:sha256:95da42806e4e3e3d3cb72f84286446ab5aa60e9c69c521e8b4c72d0c283b4593}
+      container-name: ${DOCKER_BUILDKIT_CONTAINER_NAME:cicd-buildkit-rootless}
+      network: ${DOCKER_BUILDKIT_NETWORK:cicd-build-net}
+      enable-inter-container-communication: false
+      seccomp-profile: ${DOCKER_BUILDKIT_SECCOMP_PROFILE:default}
+      apparmor-profile: ${DOCKER_BUILDKIT_APPARMOR_PROFILE:default}
+      allow-unconfined-security: false
+      endpoint: ${DOCKER_BUILDKIT_ENDPOINT:}
+      max-concurrent-builds: ${DOCKER_BUILDKIT_MAX_CONCURRENT_BUILDS:3}
+      cpu-limit: ${DOCKER_BUILDKIT_CPU_LIMIT:2.0}
+      memory-limit-mb: ${DOCKER_BUILDKIT_MEMORY_LIMIT_MB:2048}
+      disk-limit-mb: ${DOCKER_BUILDKIT_DISK_LIMIT_MB:10240}
+      timeout-seconds: ${DOCKER_BUILDKIT_TIMEOUT_SECONDS:900}
+      privileged: false
+      host-networking: false
+      mount-host-socket: false
+
+  build:
+    orchestration:
+      default-engine: ${APP_BUILD_ORCHESTRATION_DEFAULT_ENGINE:JENKINS}
+
+    worker:
+      enabled: ${BUILD_WORKER_ENABLED:true}
+      poll-interval-ms: ${BUILD_WORKER_POLL_INTERVAL_MS:5000}
+      tracking-interval-ms: ${BUILD_WORKER_TRACKING_INTERVAL_MS:3000}
+      max-builds-per-poll: ${BUILD_WORKER_MAX_BUILDS_PER_POLL:10}
+      max-concurrent-triggers: ${BUILD_WORKER_MAX_CONCURRENT_TRIGGERS:5}
+      tracking-enabled: ${BUILD_WORKER_TRACKING_ENABLED:true}
+      shutdown-timeout-ms: ${BUILD_WORKER_SHUTDOWN_TIMEOUT_MS:10000}
+
+    sse:
+      max-subscribers-per-build: ${BUILD_SSE_MAX_SUBSCRIBERS:50}
+      max-subscribers-per-tenant: ${BUILD_SSE_MAX_SUBSCRIBERS_PER_TENANT:50}
+      max-global-subscribers: ${BUILD_SSE_MAX_GLOBAL_SUBSCRIBERS:200}
+      ring-buffer-size: ${BUILD_SSE_RING_BUFFER_SIZE:100}
+      timeout-ms: ${BUILD_SSE_TIMEOUT_MS:1800000}
+      heartbeat-rate-ms: ${BUILD_SSE_HEARTBEAT_RATE_MS:15000}
+      subscriber-queue-capacity: ${BUILD_SSE_SUBSCRIBER_QUEUE_CAPACITY:50}
+      executor-core-threads: ${BUILD_SSE_EXECUTOR_CORE_THREADS:8}
+      executor-max-threads: ${BUILD_SSE_EXECUTOR_MAX_THREADS:32}
+      executor-queue-capacity: ${BUILD_SSE_EXECUTOR_QUEUE_CAPACITY:500}
+      delivery-timeout-ms: ${BUILD_SSE_DELIVERY_TIMEOUT_MS:3000}
+      buffer-retention-ms: ${BUILD_SSE_BUFFER_RETENTION_MS:600000}
+      cleanup-interval-ms: ${BUILD_SSE_CLEANUP_INTERVAL_MS:60000}
+      max-retained-terminal-buffers: ${BUILD_SSE_MAX_RETAINED_TERMINAL_BUFFERS:500}
+
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173}

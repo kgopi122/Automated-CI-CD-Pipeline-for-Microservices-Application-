@@ -1,0 +1,54 @@
+syntax = "proto3";
+
+package moby.buildkit.v1.sourcepolicy;
+
+option java_multiple_files = true;
+option java_package = "moby.buildkit.v1.sourcepolicy";
+option java_outer_classname = "PolicyOuterClass";
+
+message Policy {
+    int64 version = 1;
+    repeated Rule rules = 2;
+}
+
+message Rule {
+    PolicyAction action = 1;
+    Selector selector = 2;
+    Update updates = 3;
+}
+
+enum PolicyAction {
+    ALLOW = 0;
+    DENY = 1;
+    CONVERT = 2;
+}
+
+message Selector {
+    string identifier = 1;
+    MatchType match_type = 2;
+    repeated AttrConstraint constraints = 3;
+}
+
+enum MatchType {
+    WILDCARD = 0;
+    EXACT = 1;
+    REGEX = 2;
+}
+
+message AttrConstraint {
+    string key = 1;
+    string value = 2;
+    AttrMatch condition = 3;
+}
+
+enum AttrMatch {
+    EQUAL = 0;
+    NOTEQUAL = 1;
+    MATCHES = 2;
+}
+
+message Update {
+    string identifier = 1;
+    map<string, string> attrs = 2;
+}
+

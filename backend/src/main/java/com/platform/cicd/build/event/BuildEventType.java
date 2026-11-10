@@ -1,0 +1,16 @@
+package com.platform.cicd.build.event;
+
+public enum BuildEventType {
+    BUILD_STATUS_CHANGED,
+    STAGE_STARTED,
+    STAGE_COMPLETED,
+    STAGE_FAILED,
+    STAGE_SKIPPED,
+    LOG_CHUNK_AVAILABLE,
+    BUILD_COMPLETED,
+    BUILD_FAILED,
+    BUILD_UNCERTAIN,
+    ADMISSION_BLOCKED,
+    HEARTBEAT
+}
+

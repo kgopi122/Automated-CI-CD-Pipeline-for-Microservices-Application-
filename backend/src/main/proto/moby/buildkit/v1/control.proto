@@ -1,0 +1,87 @@
+syntax = "proto3";
+
+package moby.buildkit.v1;
+
+import "pb/ops.proto";
+import "moby/buildkit/v1/sourcepolicy/policy.proto";
+
+option java_multiple_files = true;
+option java_package = "moby.buildkit.v1";
+option java_outer_classname = "ControlOuterClass";
+
+service Control {
+    rpc DiskUsage(DiskUsageRequest) returns (DiskUsageResponse);
+    rpc Solve(SolveRequest) returns (SolveResponse);
+    rpc Info(InfoRequest) returns (InfoResponse);
+}
+
+message SolveRequest {
+    string Ref = 1;
+    pb.Definition Definition = 2;
+    string ExporterDeprecated = 3;
+    map<string, string> ExporterAttrsDeprecated = 4;
+    string Session = 5;
+    string Frontend = 6;
+    map<string, string> FrontendAttrs = 7;
+    CacheOptions Cache = 8;
+    repeated string Entitlements = 9;
+    map<string, pb.Definition> FrontendInputs = 10;
+    bool Internal = 11;
+    moby.buildkit.v1.sourcepolicy.Policy SourcePolicy = 12;
+    repeated Exporter Exporters = 13;
+}
+
+message CacheOptions {
+    string ExportRefDeprecated = 1;
+    repeated string ImportRefsDeprecated = 2;
+    map<string, string> ExportAttrsDeprecated = 3;
+    repeated CacheOptionsEntry Exports = 4;
+    repeated CacheOptionsEntry Imports = 5;
+}
+
+message CacheOptionsEntry {
+    string Type = 1;
+    map<string, string> Attrs = 2;
+}
+
+message Exporter {
+    string Type = 1;
+    map<string, string> Attrs = 2;
+}
+
+message SolveResponse {
+    map<string, string> ExporterResponse = 1;
+}
+
+message InfoRequest {}
+
+message InfoResponse {
+    BuildkitVersion buildkitVersion = 1;
+}
+
+message BuildkitVersion {
+    string package = 1;
+    string version = 2;
+    string revision = 3;
+}
+
+message DiskUsageRequest {
+    repeated string filter = 1;
+}
+
+message DiskUsageResponse {
+    repeated UsageRecord record = 1;
+}
+
+message UsageRecord {
+    string ID = 1;
+    bool Mutable = 2;
+    bool InUse = 3;
+    int64 Size = 4;
+    string Parent = 5;
+    int64 UsageCount = 8;
+    string Description = 9;
+    string RecordType = 10;
+    bool Shared = 11;
+    repeated string Parents = 12;
+}
