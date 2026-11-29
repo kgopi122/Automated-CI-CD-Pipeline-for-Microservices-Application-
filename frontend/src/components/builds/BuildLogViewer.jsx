@@ -324,31 +324,45 @@ export default function BuildLogViewer({
       >
         {lines.length > 0 ? (
           <div>
-            {lines.map((line, idx) => (
-              <div
-                key={idx}
-                style={{
-                  display: 'flex',
-                  alignItems: 'flex-start',
-                  whiteSpace: 'pre-wrap',
-                  wordBreak: 'break-all',
-                }}
-              >
-                <span
+            {lines.map((line, idx) => {
+              const upper = typeof line === 'string' ? line.toUpperCase() : '';
+              const lineColor =
+                upper.includes('ERROR') || upper.includes('FAILURE') || upper.includes('FATAL') || upper.includes('[EMERG]') || upper.includes('EXCEPTION')
+                  ? '#fca5a5'
+                  : upper.includes('WARN')
+                    ? '#fde68a'
+                    : upper.includes('FINISHED: SUCCESS') || upper.includes('[PIPELINE] }') || upper.includes('BUILD SUCCESS')
+                      ? '#86efac'
+                      : upper.includes('[PIPELINE]')
+                        ? '#7dd3fc'
+                        : '#e2e8f0';
+              return (
+                <div
+                  key={idx}
                   style={{
-                    color: '#64748b',
-                    minWidth: '40px',
-                    userSelect: 'none',
-                    textAlign: 'right',
-                    paddingRight: '12px',
-                    fontSize: '0.75rem',
+                    display: 'flex',
+                    alignItems: 'flex-start',
+                    whiteSpace: 'pre-wrap',
+                    wordBreak: 'break-all',
+                    color: lineColor,
                   }}
                 >
-                  {idx + 1}
-                </span>
-                <span style={{ flex: 1 }}>{line}</span>
-              </div>
-            ))}
+                  <span
+                    style={{
+                      color: '#64748b',
+                      minWidth: '40px',
+                      userSelect: 'none',
+                      textAlign: 'right',
+                      paddingRight: '12px',
+                      fontSize: '0.75rem',
+                    }}
+                  >
+                    {idx + 1}
+                  </span>
+                  <span style={{ flex: 1 }}>{line}</span>
+                </div>
+              );
+            })}
 
             {isEndOfLog && (
               <div

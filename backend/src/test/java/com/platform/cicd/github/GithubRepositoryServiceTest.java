@@ -1,5 +1,6 @@
 package com.platform.cicd.github;
 
+import com.platform.cicd.auth.GithubAccountService;
 import com.platform.cicd.common.ResourceConflictException;
 import com.platform.cicd.common.ResourceNotFoundException;
 import com.platform.cicd.repository.Repository;
@@ -36,6 +37,9 @@ class GithubRepositoryServiceTest {
     @Mock
     private GithubAppService githubAppService;
 
+    @Mock
+    private GithubAccountService githubAccountService;
+
     private GithubRepositoryService githubRepositoryService;
 
     private static final Long TRUSTED_USER_ID = 1L;
@@ -48,8 +52,10 @@ class GithubRepositoryServiceTest {
                 githubApiClient,
                 repositoryService,
                 repositoryRepository,
-                githubAppService
+                githubAppService,
+                githubAccountService
         );
+        lenient().when(githubAppService.isConfigured()).thenReturn(true);
     }
 
     @Test
@@ -315,5 +321,206 @@ class GithubRepositoryServiceTest {
         assertEquals(1, repos.size());
         assertEquals("user/repo", repos.get(0).getFullName());
         verify(repositoryService).getUserRepositories(TRUSTED_USER_ID);
+    }
+
+    @Test
+    @DisplayName("Should discover repositories via OAuth token when user has connected GitHub account")
+    void testDiscoverRepositoriesUsesOAuthWhenConnected() {
+        when(githubAccountService.hasConnectedAccount(TRUSTED_USER_ID)).thenReturn(true);
+        when(githubAccountService.getDecryptedAccessToken(TRUSTED_USER_ID)).thenReturn("gho_oauth_test_token");
+
+        GithubRepoDto repo1 = GithubRepoDto.builder().id(501L).name("my-repo").fullName("user/my-repo").build();
+        when(githubApiClient.getUserRepositories("gho_oauth_test_token", 1, 20)).thenReturn(List.of(repo1));
+        when(repositoryRepository.findByUserId(TRUSTED_USER_ID)).thenReturn(Collections.emptyList());
+
+        GithubRepoPageResponse response = githubRepositoryService.discoverRepositories(TRUSTED_USER_ID, 1, 20);
+
+        assertNotNull(response);
+        assertEquals(1, response.getTotalReturned());
+        assertEquals(501L, response.getRepositories().get(0).getId());
+        assertFalse(response.getRepositories().get(0).getIsLinked());
+        verify(githubAppService, never()).getUserInstallations(any());
+    }
+
+    @Test
+    @DisplayName("Should fall back to OAuth token when linking repository if no GitHub App installation exists")
+    void testLinkRepositoryFallsBackToOAuthToken() {
+        LinkRepositoryRequest request = LinkRepositoryRequest.builder()
+                .githubRepoId(601L)
+                .build();
+
+        when(repositoryRepository.existsByUserIdAndGithubRepoId(TRUSTED_USER_ID, 601L)).thenReturn(false);
+        when(githubAccountService.hasConnectedAccount(TRUSTED_USER_ID)).thenReturn(true);
+        when(githubAccountService.getDecryptedAccessToken(TRUSTED_USER_ID)).thenReturn("gho_oauth_test_token");
+        when(githubApiClient.hasRepositoryAccess("gho_oauth_test_token", 601L)).thenReturn(true);
+
+        GithubRepoDto githubRepo = GithubRepoDto.builder()
+                .id(601L)
+                .name("oauth-app")
+                .fullName("user/oauth-app")
+                .owner(GithubRepoDto.GithubOwnerDto.builder().login("user").build())
+                .defaultBranch("main")
+                .cloneUrl("https://github.com/user/oauth-app.git")
+                .isPrivate(false)
+                .build();
+        when(githubApiClient.getRepositoryById("gho_oauth_test_token", 601L)).thenReturn(githubRepo);
+
+        Repository savedRepo = Repository.builder().id(20L).fullName("user/oauth-app").build();
+        when(repositoryService.linkRepository(any(), any(), any(), any(), any(), any(), any(), anyBoolean()))
+                .thenReturn(savedRepo);
+
+        Repository result = githubRepositoryService.linkRepository(TRUSTED_USER_ID, request);
+
+        assertNotNull(result);
+        assertEquals(20L, result.getId());
+        assertEquals("user/oauth-app", result.getFullName());
+    }
+
+    @Test
+    @DisplayName("OAuth-First: Should link repository using OAuth token without attempting GitHub App when OAuth has access")
+    void testLinkRepositoryOAuthSufficientDoesNotCallGitHubApp() {
+        LinkRepositoryRequest request = LinkRepositoryRequest.builder()
+                .githubRepoId(701L)
+                .build();
+
+        when(repositoryRepository.existsByUserIdAndGithubRepoId(TRUSTED_USER_ID, 701L)).thenReturn(false);
+        when(githubAccountService.hasConnectedAccount(TRUSTED_USER_ID)).thenReturn(true);
+        when(githubAccountService.getDecryptedAccessToken(TRUSTED_USER_ID)).thenReturn("gho_oauth_sufficient_token");
+        when(githubApiClient.hasRepositoryAccess("gho_oauth_sufficient_token", 701L)).thenReturn(true);
+
+        GithubRepoDto githubRepo = GithubRepoDto.builder()
+                .id(701L)
+                .name("oauth-first-repo")
+                .fullName("user/oauth-first-repo")
+                .owner(GithubRepoDto.GithubOwnerDto.builder().login("user").build())
+                .defaultBranch("main")
+                .cloneUrl("https://github.com/user/oauth-first-repo.git")
+                .isPrivate(false)
+                .build();
+        when(githubApiClient.getRepositoryById("gho_oauth_sufficient_token", 701L)).thenReturn(githubRepo);
+
+        Repository savedRepo = Repository.builder().id(30L).fullName("user/oauth-first-repo").build();
+        when(repositoryService.linkRepository(any(), any(), any(), any(), any(), any(), any(), anyBoolean()))
+                .thenReturn(savedRepo);
+
+        Repository result = githubRepositoryService.linkRepository(TRUSTED_USER_ID, request);
+
+        assertNotNull(result);
+        assertEquals(30L, result.getId());
+        // Verify GitHub App is NEVER called because OAuth was sufficient
+        verify(githubAppService, never()).getUserInstallations(any());
+        verify(githubAppService, never()).getInstallationAccessToken(any());
+    }
+
+    @Test
+    @DisplayName("OAuth-First: Should sync repository using OAuth token without calling GitHub App when App is unconfigured")
+    void testSyncRepositoryOAuthSufficientWithUnconfiguredApp() {
+        Repository existingRepo = Repository.builder()
+                .id(50L)
+                .githubRepoId(702L)
+                .fullName("user/sync-repo")
+                .isActive(true)
+                .build();
+
+        when(repositoryRepository.findByIdAndUserId(50L, TRUSTED_USER_ID)).thenReturn(Optional.of(existingRepo));
+        when(githubAccountService.hasConnectedAccount(TRUSTED_USER_ID)).thenReturn(true);
+        when(githubAccountService.getDecryptedAccessToken(TRUSTED_USER_ID)).thenReturn("gho_oauth_token");
+        when(githubApiClient.hasRepositoryAccess("gho_oauth_token", 702L)).thenReturn(true);
+
+        GithubRepoDto refreshed = GithubRepoDto.builder()
+                .id(702L)
+                .name("sync-repo")
+                .fullName("user/sync-repo")
+                .owner(GithubRepoDto.GithubOwnerDto.builder().login("user").build())
+                .defaultBranch("main")
+                .cloneUrl("https://github.com/user/sync-repo.git")
+                .isPrivate(false)
+                .build();
+        when(githubApiClient.getRepositoryById("gho_oauth_token", 702L)).thenReturn(refreshed);
+
+        Repository synced = githubRepositoryService.syncRepository(TRUSTED_USER_ID, 50L);
+
+        assertNotNull(synced);
+        verify(repositoryRepository).save(existingRepo);
+        verify(githubAppService, never()).getUserInstallations(any());
+    }
+
+    @Test
+    @DisplayName("Fallback: Should fall back to GitHub App when OAuth token lacks access to requested repository")
+    void testLinkRepositoryOAuthLacksAccessFallsBackToGitHubApp() {
+        LinkRepositoryRequest request = LinkRepositoryRequest.builder()
+                .githubRepoId(703L)
+                .build();
+
+        when(repositoryRepository.existsByUserIdAndGithubRepoId(TRUSTED_USER_ID, 703L)).thenReturn(false);
+        // OAuth connected but token lacks access
+        when(githubAccountService.hasConnectedAccount(TRUSTED_USER_ID)).thenReturn(true);
+        when(githubAccountService.getDecryptedAccessToken(TRUSTED_USER_ID)).thenReturn("gho_limited_token");
+        when(githubApiClient.hasRepositoryAccess("gho_limited_token", 703L)).thenReturn(false);
+
+        // GitHub App fallback succeeds
+        when(githubAppService.isConfigured()).thenReturn(true);
+        GithubAppInstallationDto inst = GithubAppInstallationDto.builder().id(INSTALLATION_ID).build();
+        when(githubAppService.getUserInstallations(TRUSTED_USER_ID)).thenReturn(List.of(inst));
+        when(githubAppService.getInstallationAccessToken(INSTALLATION_ID)).thenReturn(INSTALLATION_TOKEN);
+        when(githubApiClient.hasRepositoryAccess(INSTALLATION_TOKEN, 703L)).thenReturn(true);
+
+        GithubRepoDto githubRepo = GithubRepoDto.builder()
+                .id(703L)
+                .name("org-repo")
+                .fullName("org/org-repo")
+                .owner(GithubRepoDto.GithubOwnerDto.builder().login("org").build())
+                .defaultBranch("main")
+                .cloneUrl("https://github.com/org/org-repo.git")
+                .isPrivate(true)
+                .build();
+        when(githubApiClient.getRepositoryById(INSTALLATION_TOKEN, 703L)).thenReturn(githubRepo);
+
+        Repository savedRepo = Repository.builder().id(40L).fullName("org/org-repo").build();
+        when(repositoryService.linkRepository(any(), any(), any(), any(), any(), any(), any(), anyBoolean()))
+                .thenReturn(savedRepo);
+
+        Repository result = githubRepositoryService.linkRepository(TRUSTED_USER_ID, request);
+
+        assertNotNull(result);
+        assertEquals(40L, result.getId());
+        verify(githubAppService).getUserInstallations(TRUSTED_USER_ID);
+    }
+
+    @Test
+    @DisplayName("Error: Should throw clear ResourceNotFoundException when neither OAuth nor GitHub App is available")
+    void testLinkRepositoryNeitherOAuthNorAppAvailableThrowsClearError() {
+        LinkRepositoryRequest request = LinkRepositoryRequest.builder()
+                .githubRepoId(704L)
+                .build();
+
+        when(repositoryRepository.existsByUserIdAndGithubRepoId(TRUSTED_USER_ID, 704L)).thenReturn(false);
+        when(githubAccountService.hasConnectedAccount(TRUSTED_USER_ID)).thenReturn(false);
+        when(githubAppService.isConfigured()).thenReturn(false);
+
+        ResourceNotFoundException ex = assertThrows(ResourceNotFoundException.class, () ->
+                githubRepositoryService.linkRepository(TRUSTED_USER_ID, request)
+        );
+
+        assertTrue(ex.getMessage().contains("No authorized GitHub App installation found")
+                || ex.getMessage().contains("No authorized GitHub account"));
+    }
+
+    @Test
+    @DisplayName("Error: Should reject explicit installationId when GitHub App is not configured on server")
+    void testLinkRepositoryExplicitInstallationIdWhenAppNotConfigured() {
+        LinkRepositoryRequest request = LinkRepositoryRequest.builder()
+                .githubRepoId(705L)
+                .installationId(9999L)
+                .build();
+
+        when(repositoryRepository.existsByUserIdAndGithubRepoId(TRUSTED_USER_ID, 705L)).thenReturn(false);
+        when(githubAppService.isConfigured()).thenReturn(false);
+
+        ResourceNotFoundException ex = assertThrows(ResourceNotFoundException.class, () ->
+                githubRepositoryService.linkRepository(TRUSTED_USER_ID, request)
+        );
+
+        assertTrue(ex.getMessage().contains("GitHub App authentication is not configured"));
     }
 }

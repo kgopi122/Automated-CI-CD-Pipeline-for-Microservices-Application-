@@ -178,81 +178,7 @@ export default function PipelinesPage() {
   };
 
   return (
-    <div style={{ maxWidth: '1200px', margin: '0 auto', padding: '32px 16px' }}>
-      {/* Platform Admission Gate Security Notice */}
-      <div
-        style={{
-          backgroundColor: '#fffbeb',
-          border: '1px solid #fde68a',
-          borderRadius: '8px',
-          padding: '14px 18px',
-          marginBottom: '16px',
-          display: 'flex',
-          alignItems: 'flex-start',
-          gap: '12px',
-        }}
-      >
-        <ShieldAlert size={20} color="#d97706" style={{ flexShrink: 0, marginTop: '2px' }} />
-        <div style={{ fontSize: '0.875rem', color: '#92400e', lineHeight: '1.4' }}>
-          <span style={{ fontWeight: 600 }}>Build Admission Gate Status: LOCKED (RECOVERY_REQUIRED)</span>
-          <p style={{ margin: '4px 0 0', color: '#b45309', fontSize: '0.8125rem' }}>
-            New build execution requests will be safely evaluated against the backend platform admission gate.
-            If the cluster gate is locked, the backend will return a 503 rejection without modifying builder state.
-          </p>
-        </div>
-      </div>
-
-      {/* Incomplete Discovery Notice */}
-      {discoveryMetadata?.isDiscoveryIncomplete && (
-        <div
-          style={{
-            backgroundColor: '#fff7ed',
-            border: '1px solid #fed7aa',
-            borderRadius: '8px',
-            padding: '14px 18px',
-            marginBottom: '16px',
-            display: 'flex',
-            alignItems: 'flex-start',
-            gap: '12px',
-          }}
-        >
-          <AlertTriangle size={18} color="#ea580c" style={{ flexShrink: 0, marginTop: '2px' }} />
-          <div style={{ fontSize: '0.8125rem', color: '#9a3412', lineHeight: '1.45' }}>
-            <span style={{ fontWeight: 600 }}>Incomplete Historical Discovery Notice</span>
-            <p style={{ margin: '4px 0 0' }}>
-              Build history discovery is incomplete ({discoveryMetadata.reasonIncomplete || discoveryMetadata.discoveryError || 'additional pages exist'}).
-              To prevent false claims of unambiguous pipeline identity or executing the wrong pipeline,
-              build triggering is safely disabled for all selections until complete build history can be retrieved.
-            </p>
-          </div>
-        </div>
-      )}
-
-      {/* Pipeline Identity & Discovery Scope Notice */}
-      <div
-        style={{
-          backgroundColor: '#eff6ff',
-          border: '1px solid #bfdbfe',
-          borderRadius: '8px',
-          padding: '14px 18px',
-          marginBottom: '24px',
-          display: 'flex',
-          alignItems: 'flex-start',
-          gap: '12px',
-        }}
-      >
-        <Info size={18} color="#2563eb" style={{ flexShrink: 0, marginTop: '2px' }} />
-        <div style={{ fontSize: '0.8125rem', color: '#1e40af', lineHeight: '1.45' }}>
-          <span style={{ fontWeight: 600 }}>Pipeline Discovery Scope & Ambiguity Guardrails</span>
-          <p style={{ margin: '4px 0 0', color: '#1e3a8a' }}>
-            Pipelines below are extracted from paginated historical build records and linked repositories.
-            Each pipeline is deduplicated by its backend <code>Pipeline.id</code>. Where repositories
-            have multiple pipelines, each is presented individually. Triggering is enabled only when
-            historical discovery is complete and the pipeline identity is unambiguous.
-          </p>
-        </div>
-      </div>
-
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
       {/* Header Bar */}
       <div
         style={{
@@ -260,43 +186,29 @@ export default function PipelinesPage() {
           justifyContent: 'space-between',
           alignItems: 'center',
           flexWrap: 'wrap',
-          gap: '16px',
-          marginBottom: '24px',
+          gap: '1rem',
         }}
       >
         <div>
-          <h1 style={{ fontSize: '1.75rem', fontWeight: 700, margin: 0, color: '#0f172a' }}>
+          <h1 style={{ fontSize: '1.375rem', fontWeight: 700, margin: 0, color: 'var(--text-primary)', letterSpacing: '-0.02em' }}>
             Pipelines
           </h1>
-          <p style={{ margin: '4px 0 0', color: '#64748b', fontSize: '0.875rem' }}>
-            View discovered continuous integration pipelines and trigger verified builds.
+          <p style={{ margin: '0.25rem 0 0', color: 'var(--text-muted)', fontSize: '0.875rem' }}>
+            Manage discovered CI/CD pipelines and trigger verified Jenkins builds.
           </p>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-          {/* Refresh Action */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.625rem' }}>
           <button
             onClick={() => loadData(true)}
             disabled={refreshing || loading}
             title="Refresh pipeline discovery"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              backgroundColor: '#ffffff',
-              border: '1px solid #cbd5e1',
-              borderRadius: '6px',
-              padding: '6px 12px',
-              fontSize: '0.8125rem',
-              color: '#334155',
-              cursor: refreshing || loading ? 'not-allowed' : 'pointer',
-            }}
+            className="ui-btn ui-btn-secondary"
           >
-            <RefreshCw size={14} className={refreshing ? 'spin-icon' : ''} />
-            <span>Refresh</span>
+            <RefreshCw size={14} className={refreshing ? 'ui-spin' : ''} />
+            <span>{refreshing ? 'Refreshing...' : 'Refresh'}</span>
           </button>
 
-          {/* Trigger Build Action */}
           <button
             onClick={() => {
               if (triggerablePipelines.length > 0) {
@@ -309,26 +221,72 @@ export default function PipelinesPage() {
                 ? 'No unambiguous verified pipelines are available to trigger.'
                 : 'Trigger build for an unambiguous verified pipeline'
             }
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              backgroundColor: '#2563eb',
-              color: '#ffffff',
-              border: 'none',
-              borderRadius: '6px',
-              padding: '6px 14px',
-              fontSize: '0.8125rem',
-              fontWeight: 600,
-              cursor: loading || triggerablePipelines.length === 0 ? 'not-allowed' : 'pointer',
-              opacity: loading || triggerablePipelines.length === 0 ? 0.6 : 1,
-            }}
+            className="ui-btn ui-btn-primary"
           >
             <Play size={14} />
             <span>Trigger Build</span>
           </button>
         </div>
       </div>
+
+      {/* Compact Guardrail & Admission Status Strip */}
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: '0.75rem',
+          padding: '0.625rem 0.9rem',
+          backgroundColor: 'var(--bg-surface)',
+          border: '1px solid var(--border-default)',
+          borderRadius: 'var(--radius-md)',
+          fontSize: '0.8125rem',
+          color: 'var(--text-secondary)',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+          <Info size={15} color="var(--accent-primary)" />
+          <span>
+            Pipelines are verified against backend <code className="ui-mono" style={{ fontSize: '0.75rem' }}>Pipeline.id</code> before build admission.
+          </span>
+        </div>
+        <span
+          className="ui-badge"
+          style={{
+            backgroundColor: 'var(--warning-bg)',
+            color: 'var(--warning-text)',
+            borderColor: 'var(--warning-border)',
+          }}
+        >
+          <ShieldAlert size={12} />
+          <span>Admission Gate Protected</span>
+        </span>
+      </div>
+
+      {/* Incomplete Discovery Notice */}
+      {discoveryMetadata?.isDiscoveryIncomplete && (
+        <div
+          style={{
+            backgroundColor: '#fff7ed',
+            border: '1px solid #fed7aa',
+            borderRadius: 'var(--radius-md)',
+            padding: '0.875rem 1rem',
+            display: 'flex',
+            alignItems: 'flex-start',
+            gap: '0.75rem',
+          }}
+        >
+          <AlertTriangle size={18} color="#ea580c" style={{ flexShrink: 0, marginTop: '2px' }} />
+          <div style={{ fontSize: '0.8125rem', color: '#9a3412', lineHeight: '1.45' }}>
+            <span style={{ fontWeight: 600 }}>Incomplete Historical Discovery Notice: </span>
+            <span>
+              Build history discovery is incomplete ({discoveryMetadata.reasonIncomplete || discoveryMetadata.discoveryError || 'additional pages exist'}).
+              Build triggering is safely disabled until complete build history is retrieved.
+            </span>
+          </div>
+        </div>
+      )}
 
       {/* Error Notice */}
       {error && (

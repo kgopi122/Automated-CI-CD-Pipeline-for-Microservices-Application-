@@ -24,6 +24,12 @@ public class CustomUserDetailsService implements UserDetailsService {
     public void registerCredential(Long userId, String passwordHash) {
         if (userId != null && passwordHash != null) {
             credentialStore.put(userId, passwordHash);
+            userRepository.findById(userId).ifPresent(user -> {
+                if (user.getPasswordHash() == null || !user.getPasswordHash().equals(passwordHash)) {
+                    user.setPasswordHash(passwordHash);
+                    userRepository.save(user);
+                }
+            });
         }
     }
 
@@ -56,7 +62,10 @@ public class CustomUserDetailsService implements UserDetailsService {
             throw new DisabledException("Account is inactive for user: " + user.getUsername());
         }
 
-        String passwordHash = credentialStore.getOrDefault(user.getId(), "");
+        String passwordHash = user.getPasswordHash();
+        if (passwordHash == null || passwordHash.isBlank()) {
+            passwordHash = credentialStore.getOrDefault(user.getId(), "");
+        }
         return new CustomUserDetails(user, passwordHash);
     }
 }

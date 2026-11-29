@@ -143,6 +143,7 @@ public class BuildConcurrencyStartupRecoveryListener {
             String successMsg = String.format("Startup recovery and runtime inspection completed successfully (%d active/uncertain reservations reconstructed)",
                     recoveredCount);
             admissionGate.transitionToReady(successMsg);
+            log.info("CI/CD Platform Backend is READY and listening for API requests on port 8081");
             return true;
 
         } catch (Exception e) {

@@ -16,8 +16,8 @@ spring:
 
   datasource:
     url: jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3306}/${DB_NAME:cicd_platform}?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true
-    username: ${DB_USERNAME}
-    password: ${DB_PASSWORD}
+    username: ${DB_USERNAME:root}
+    password: ${DB_PASSWORD:}
     driver-class-name: com.mysql.cj.jdbc.Driver
 
   jpa:
@@ -72,8 +72,8 @@ app:
     oauth:
       client-id: ${GITHUB_CLIENT_ID:placeholder_github_client_id}
       client-secret: ${GITHUB_CLIENT_SECRET:placeholder_github_client_secret}
-      redirect-uri: ${GITHUB_OAUTH_REDIRECT_URI:http://localhost:8080/api/auth/github/callback}
-      scope: ${GITHUB_OAUTH_SCOPE:read:user,user:email}
+      redirect-uri: ${GITHUB_OAUTH_REDIRECT_URI:http://localhost:5173/auth/github/callback}
+      scope: ${GITHUB_OAUTH_SCOPE:repo,read:user,user:email,read:org}
 
     app:
       id: ${GITHUB_APP_ID:1000}
@@ -83,7 +83,7 @@ app:
       name: ${GITHUB_APP_NAME:cicd-platform}
 
   jenkins:
-    url: ${JENKINS_URL:http://localhost:8089}
+    url: ${JENKINS_URL:http://localhost:8080}
     username: ${JENKINS_USERNAME:}
     api-token: ${JENKINS_API_TOKEN:}
     connect-timeout-ms: ${JENKINS_CONNECT_TIMEOUT_MS:5000}
@@ -119,7 +119,7 @@ app:
       enable-inter-container-communication: false
       seccomp-profile: ${DOCKER_BUILDKIT_SECCOMP_PROFILE:default}
       apparmor-profile: ${DOCKER_BUILDKIT_APPARMOR_PROFILE:default}
-      allow-unconfined-security: false
+      allow-unconfined-security: ${DOCKER_BUILDKIT_ALLOW_UNCONFINED_SECURITY:false}
       endpoint: ${DOCKER_BUILDKIT_ENDPOINT:}
       max-concurrent-builds: ${DOCKER_BUILDKIT_MAX_CONCURRENT_BUILDS:3}
       cpu-limit: ${DOCKER_BUILDKIT_CPU_LIMIT:2.0}
@@ -159,5 +159,8 @@ app:
       cleanup-interval-ms: ${BUILD_SSE_CLEANUP_INTERVAL_MS:60000}
       max-retained-terminal-buffers: ${BUILD_SSE_MAX_RETAINED_TERMINAL_BUFFERS:500}
 
+  frontend:
+    url: ${FRONTEND_URL:http://localhost:5173}
+
   cors:
-    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173}
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://127.0.0.1:5173}

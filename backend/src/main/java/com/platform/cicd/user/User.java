@@ -33,7 +33,7 @@ import java.util.UUID;
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
-@ToString(exclude = {"connectedGithubAccount"})
+@ToString(exclude = {"connectedGithubAccount", "passwordHash"})
 public class User {
 
     @Id
@@ -54,6 +54,10 @@ public class User {
 
     @Column(name = "avatar_url", length = 512)
     private String avatarUrl;
+
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @Column(name = "password_hash", length = 255)
+    private String passwordHash;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "role", length = 32, nullable = false)
@@ -90,6 +94,21 @@ public class User {
         this.connectedGithubAccount = connectedGithubAccount;
         if (connectedGithubAccount != null) {
             connectedGithubAccount.setUser(this);
+        }
+    }
+
+    public String getPassword() {
+        return passwordHash;
+    }
+
+    public void setPassword(String password) {
+        this.passwordHash = password;
+    }
+
+    public static class UserBuilder {
+        public UserBuilder password(String password) {
+            this.passwordHash = password;
+            return this;
         }
     }
 

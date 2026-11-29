@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   GitBranch,
   Github,
@@ -9,12 +10,15 @@ import {
   Lock,
   Globe,
   ExternalLink,
-  Plus,
   ChevronLeft,
   ChevronRight,
   ShieldAlert,
+  Search,
+  PlayCircle,
 } from 'lucide-react';
 import { githubService } from '../services/githubService.js';
+import { pipelineApiService } from '../services/pipelineApiService.js';
+import CreatePipelineModal from '../components/pipelines/CreatePipelineModal.jsx';
 
 /**
  * Validates a GitHub OAuth authorization URL against strict security criteria (SEC-01):
@@ -48,6 +52,8 @@ function isValidGithubOAuthUrl(urlString) {
 }
 
 export default function RepositoriesPage() {
+  const navigate = useNavigate();
+
   // Connection state
   const [connection, setConnection] = useState({ connected: false, account: null });
   const [loadingConnection, setLoadingConnection] = useState(true);
@@ -57,16 +63,23 @@ export default function RepositoriesPage() {
 
   // Linked Repositories state
   const [linkedRepos, setLinkedRepos] = useState([]);
+  const [userPipelines, setUserPipelines] = useState([]);
   const [loadingLinked, setLoadingLinked] = useState(true);
   const [syncingRepoId, setSyncingRepoId] = useState(null);
   const [unlinkingRepo, setUnlinkingRepo] = useState(null);
+
+  // Create Pipeline Modal state
+  const [pipelineModalRepo, setPipelineModalRepo] = useState(null);
 
   // Available Repositories state
   const [availableRepos, setAvailableRepos] = useState([]);
   const [loadingAvailable, setLoadingAvailable] = useState(false);
   const [page, setPage] = useState(1);
   const [totalReturned, setTotalReturned] = useState(0);
-  const [linkingRepoId, setLinkingRepoId] = useState(null);
+
+  // Search & Filter state
+  const [searchQuery, setSearchQuery] = useState('');
+  const [visibilityFilter, setVisibilityFilter] = useState('all'); // 'all' | 'public' | 'private'
 
   // General Notification & Confirmation Modal
   const [disconnectModalOpen, setDisconnectModalOpen] = useState(false);
@@ -84,12 +97,16 @@ export default function RepositoriesPage() {
     }
   }, []);
 
-  // 2. Fetch linked repositories
+  // 2. Fetch linked repositories & configured pipelines
   const loadLinkedRepositories = useCallback(async () => {
     setLoadingLinked(true);
     try {
-      const data = await githubService.getLinkedRepositories();
-      setLinkedRepos(data || []);
+      const [reposData, pipelinesData] = await Promise.all([
+        githubService.getLinkedRepositories(),
+        pipelineApiService.getUserPipelines().catch(() => []),
+      ]);
+      setLinkedRepos(reposData || []);
+      setUserPipelines(pipelinesData || []);
     } catch (err) {
       setNotification({
         type: 'error',
@@ -100,6 +117,25 @@ export default function RepositoriesPage() {
     }
   }, []);
 
+  const handlePipelineCreated = async ({ pipeline, build, triggerWarning }) => {
+    await loadLinkedRepositories();
+    if (build?.id) {
+      navigate(`/builds/${build.id}`);
+      return;
+    }
+    if (triggerWarning) {
+      setNotification({
+        type: 'success',
+        message: `Pipeline "${pipeline.name}" created. Execution notice: ${triggerWarning}`,
+      });
+    } else {
+      setNotification({
+        type: 'success',
+        message: `CI/CD Pipeline "${pipeline.name}" created and ready.`,
+      });
+    }
+  };
+
   // 3. Fetch available repositories
   const loadAvailableRepositories = useCallback(async (targetPage = 1) => {
     setLoadingAvailable(true);
@@ -108,11 +144,20 @@ export default function RepositoriesPage() {
       setAvailableRepos(response.repositories || []);
       setTotalReturned(response.totalReturned || response.repositories?.length || 0);
       setPage(targetPage);
+      if (response.oauthTokenExpired && response.warning) {
+        setNotification({
+          type: 'error',
+          message: response.warning,
+        });
+      }
     } catch (err) {
-      setNotification({
-        type: 'error',
-        message: err.response?.data?.message || 'Failed to discover GitHub repositories.',
-      });
+      const msg = err.response?.data?.message || 'Failed to discover GitHub repositories.';
+      if (!msg.includes('GitHub App Private Key is not configured')) {
+        setNotification({
+          type: 'error',
+          message: msg,
+        });
+      }
     } finally {
       setLoadingAvailable(false);
     }
@@ -122,6 +167,25 @@ export default function RepositoriesPage() {
     loadConnectionStatus();
     loadLinkedRepositories();
   }, [loadConnectionStatus, loadLinkedRepositories]);
+
+  // Resume CreatePipelineModal after GitHub OAuth reconnect
+  useEffect(() => {
+    try {
+      const pendingRaw = sessionStorage.getItem('cicd_pending_pipeline_repo');
+      if (pendingRaw) {
+        sessionStorage.removeItem('cicd_pending_pipeline_repo');
+        const pending = JSON.parse(pendingRaw);
+        if (pending?.repository) {
+          setPipelineModalRepo({
+            ...pending.repository,
+            defaultBranch: pending.selectedBranch || pending.repository.defaultBranch || 'main',
+          });
+        }
+      }
+    } catch {
+      // ignore malformed session storage
+    }
+  }, []);
 
   // Load available repos when switching to 'available' tab
   useEffect(() => {
@@ -167,34 +231,6 @@ export default function RepositoriesPage() {
     }
   };
 
-  // Handle Link Repository
-  const handleLinkRepo = async (repo) => {
-    if (linkingRepoId) return;
-    setLinkingRepoId(repo.id);
-    setNotification(null);
-
-    try {
-      await githubService.linkRepository({
-        githubRepoId: repo.id,
-        ownerName: repo.ownerName || repo.owner?.login || '',
-        repoName: repo.name,
-        fullName: repo.fullName || `${repo.owner?.login}/${repo.name}`,
-      });
-      setNotification({
-        type: 'success',
-        message: `Repository ${repo.fullName || repo.name} linked successfully!`,
-      });
-      await loadLinkedRepositories();
-    } catch (err) {
-      setNotification({
-        type: 'error',
-        message: err.response?.data?.message || 'Failed to link repository.',
-      });
-    } finally {
-      setLinkingRepoId(null);
-    }
-  };
-
   // Handle Sync Repository
   const handleSyncRepo = async (repoId) => {
     if (syncingRepoId) return;
@@ -235,8 +271,20 @@ export default function RepositoriesPage() {
   };
 
   const isRepoLinked = (githubRepoId) => {
-    return linkedRepos.some((r) => r.githubRepoId === githubRepoId);
+    return linkedRepos.some((r) => String(r.githubRepoId) === String(githubRepoId));
   };
+
+  // Filtered available repositories by search query and visibility
+  const filteredAvailableRepos = availableRepos.filter((repo) => {
+    const nameMatch = !searchQuery.trim() ||
+      (repo.fullName || repo.name || '').toLowerCase().includes(searchQuery.toLowerCase().trim()) ||
+      (repo.description || '').toLowerCase().includes(searchQuery.toLowerCase().trim());
+    const visibilityMatch =
+      visibilityFilter === 'all' ||
+      (visibilityFilter === 'private' && repo.isPrivate) ||
+      (visibilityFilter === 'public' && !repo.isPrivate);
+    return nameMatch && visibilityMatch;
+  });
 
   return (
     <div style={{ maxWidth: '1100px', margin: '0 auto', fontFamily: 'sans-serif' }}>
@@ -334,6 +382,20 @@ export default function RepositoriesPage() {
                   }}>
                     <CheckCircle2 size={12} />
                     Connected
+                  </span>
+                  <span style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '0.25rem',
+                    fontSize: '0.6875rem',
+                    fontWeight: 500,
+                    padding: '0.15rem 0.5rem',
+                    backgroundColor: '#eff6ff',
+                    color: '#1d4ed8',
+                    borderRadius: '9999px',
+                    border: '1px solid #bfdbfe',
+                  }}>
+                    OAuth Active
                   </span>
                 </div>
                 <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '0.125rem' }}>
@@ -544,8 +606,12 @@ export default function RepositoriesPage() {
                       </span>
                     </div>
 
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', fontSize: '0.8125rem', color: '#64748b' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', fontSize: '0.8125rem', color: '#64748b', flexWrap: 'wrap' }}>
                       <span>Branch: <strong>{repo.defaultBranch || 'main'}</strong></span>
+                      <span>&bull;</span>
+                      <span>
+                        Pipelines: <strong>{userPipelines.filter((p) => String(p.repositoryId) === String(repo.id)).length}</strong>
+                      </span>
                       <span>&bull;</span>
                       <span style={{
                         color: repo.webhookId ? '#059669' : '#d97706',
@@ -554,12 +620,32 @@ export default function RepositoriesPage() {
                         gap: '0.25rem',
                       }}>
                         <CheckCircle2 size={13} />
-                        {repo.webhookId ? 'Webhook Active' : 'Webhook Registered'}
+                        {repo.webhookId ? 'Webhook Active' : 'Webhook Pending'}
                       </span>
                     </div>
                   </div>
 
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      onClick={() => setPipelineModalRepo(repo)}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '0.375rem',
+                        padding: '0.4375rem 0.875rem',
+                        backgroundColor: '#0284c7',
+                        border: 'none',
+                        borderRadius: '6px',
+                        fontSize: '0.8125rem',
+                        color: '#ffffff',
+                        fontWeight: 500,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <PlayCircle size={14} />
+                      <span>Create CI/CD Pipeline</span>
+                    </button>
                     <button
                       type="button"
                       onClick={() => handleSyncRepo(repo.id)}
@@ -666,122 +752,203 @@ export default function RepositoriesPage() {
             </div>
           ) : (
             <div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', marginBottom: '1.5rem' }}>
-                {availableRepos.map((repo) => {
-                  const linked = isRepoLinked(repo.id);
-                  const isLinking = linkingRepoId === repo.id;
+              {/* Search & Filter Bar */}
+              <div style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: '0.75rem',
+                marginBottom: '1rem',
+              }}>
+                <div style={{
+                  position: 'relative',
+                  flex: '1 1 240px',
+                  maxWidth: '360px',
+                }}>
+                  <Search size={16} style={{
+                    position: 'absolute',
+                    left: '0.75rem',
+                    top: '50%',
+                    transform: 'translateY(-50%)',
+                    color: '#94a3b8',
+                  }} />
+                  <input
+                    type="text"
+                    placeholder="Search repositories..."
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    style={{
+                      width: '100%',
+                      padding: '0.5rem 0.75rem 0.5rem 2.25rem',
+                      fontSize: '0.875rem',
+                      border: '1px solid #cbd5e1',
+                      borderRadius: '6px',
+                      outline: 'none',
+                      boxSizing: 'border-box',
+                    }}
+                  />
+                </div>
 
-                  return (
-                    <div
-                      key={repo.id}
+                <div style={{ display: 'flex', gap: '0.375rem' }}>
+                  {['all', 'public', 'private'].map((filter) => (
+                    <button
+                      key={filter}
+                      type="button"
+                      onClick={() => setVisibilityFilter(filter)}
                       style={{
-                        backgroundColor: '#ffffff',
-                        border: '1px solid #e2e8f0',
-                        borderRadius: '8px',
-                        padding: '1.25rem 1.5rem',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        flexWrap: 'wrap',
-                        gap: '1rem',
+                        padding: '0.375rem 0.75rem',
+                        fontSize: '0.75rem',
+                        fontWeight: 500,
+                        textTransform: 'capitalize',
+                        borderRadius: '6px',
+                        border: '1px solid',
+                        borderColor: visibilityFilter === filter ? '#0284c7' : '#e2e8f0',
+                        backgroundColor: visibilityFilter === filter ? '#f0f9ff' : '#ffffff',
+                        color: visibilityFilter === filter ? '#0284c7' : '#64748b',
+                        cursor: 'pointer',
                       }}
                     >
-                      <div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.625rem', marginBottom: '0.25rem' }}>
-                          <span style={{ fontWeight: 600, fontSize: '0.95rem', color: '#0f172a' }}>
-                            {repo.fullName || repo.name}
-                          </span>
-                          <span style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '0.25rem',
-                            fontSize: '0.6875rem',
-                            fontWeight: 600,
-                            padding: '0.15rem 0.5rem',
-                            borderRadius: '4px',
-                            backgroundColor: repo.isPrivate ? '#fef2f2' : '#f1f5f9',
-                            color: repo.isPrivate ? '#991b1b' : '#475569',
-                          }}>
-                            {repo.isPrivate ? <Lock size={11} /> : <Globe size={11} />}
-                            {repo.isPrivate ? 'Private' : 'Public'}
-                          </span>
+                      {filter}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {filteredAvailableRepos.length === 0 ? (
+                <div style={{
+                  backgroundColor: '#ffffff',
+                  border: '1px solid #e2e8f0',
+                  borderRadius: '8px',
+                  padding: '2.5rem',
+                  textAlign: 'center',
+                  color: '#64748b',
+                  fontSize: '0.875rem',
+                  marginBottom: '1.5rem',
+                }}>
+                  No repositories match your current search or filter.
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', marginBottom: '1.5rem' }}>
+                  {filteredAvailableRepos.map((repo) => {
+                    const linked = isRepoLinked(repo.id);
+
+                    return (
+                      <div
+                        key={repo.id}
+                        style={{
+                          backgroundColor: '#ffffff',
+                          border: '1px solid #e2e8f0',
+                          borderRadius: '8px',
+                          padding: '1.25rem 1.5rem',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          flexWrap: 'wrap',
+                          gap: '1rem',
+                        }}
+                      >
+                        <div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.625rem', marginBottom: '0.25rem' }}>
+                            <span style={{ fontWeight: 600, fontSize: '0.95rem', color: '#0f172a' }}>
+                              {repo.fullName || repo.name}
+                            </span>
+                            <span style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '0.25rem',
+                              fontSize: '0.6875rem',
+                              fontWeight: 600,
+                              padding: '0.15rem 0.5rem',
+                              borderRadius: '4px',
+                              backgroundColor: repo.isPrivate ? '#fef2f2' : '#f1f5f9',
+                              color: repo.isPrivate ? '#991b1b' : '#475569',
+                            }}>
+                              {repo.isPrivate ? <Lock size={11} /> : <Globe size={11} />}
+                              {repo.isPrivate ? 'Private' : 'Public'}
+                            </span>
+                          </div>
+
+                          {repo.description && (
+                            <p style={{ fontSize: '0.8125rem', color: '#64748b', margin: '0 0 0.375rem 0' }}>
+                              {repo.description}
+                            </p>
+                          )}
+
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.875rem', fontSize: '0.75rem', color: '#94a3b8' }}>
+                            <span>Default: <strong>{repo.defaultBranch || 'main'}</strong></span>
+                            {repo.language && (
+                              <>
+                                <span>&bull;</span>
+                                <span>{repo.language}</span>
+                              </>
+                            )}
+                            {(repo.updatedAt || repo.pushedAt) && (
+                              <>
+                                <span>&bull;</span>
+                                <span>Updated: {new Date(repo.updatedAt || repo.pushedAt).toLocaleDateString()}</span>
+                              </>
+                            )}
+                            {repo.htmlUrl && (
+                              <>
+                                <span>&bull;</span>
+                                <a
+                                  href={repo.htmlUrl}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  style={{ color: '#0284c7', display: 'inline-flex', alignItems: 'center', gap: '0.25rem', textDecoration: 'none' }}
+                                >
+                                  <span>GitHub</span>
+                                  <ExternalLink size={11} />
+                                </a>
+                              </>
+                            )}
+                          </div>
                         </div>
 
-                        {repo.description && (
-                          <p style={{ fontSize: '0.8125rem', color: '#64748b', margin: '0 0 0.375rem 0' }}>
-                            {repo.description}
-                          </p>
-                        )}
-
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.875rem', fontSize: '0.75rem', color: '#94a3b8' }}>
-                          <span>Default: <strong>{repo.defaultBranch || 'main'}</strong></span>
-                          {repo.language && (
-                            <>
-                              <span>&bull;</span>
-                              <span>{repo.language}</span>
-                            </>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                          {linked && (
+                            <span style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '0.375rem',
+                              padding: '0.4375rem 0.75rem',
+                              borderRadius: '6px',
+                              backgroundColor: '#f1f5f9',
+                              color: '#475569',
+                              fontSize: '0.8125rem',
+                              fontWeight: 500,
+                            }}>
+                              <CheckCircle2 size={14} color="#059669" />
+                              <span>Linked</span>
+                            </span>
                           )}
-                          {repo.htmlUrl && (
-                            <>
-                              <span>&bull;</span>
-                              <a
-                                href={repo.htmlUrl}
-                                target="_blank"
-                                rel="noreferrer"
-                                style={{ color: '#0284c7', display: 'inline-flex', alignItems: 'center', gap: '0.25rem', textDecoration: 'none' }}
-                              >
-                                <span>GitHub</span>
-                                <ExternalLink size={11} />
-                              </a>
-                            </>
-                          )}
-                        </div>
-                      </div>
-
-                      <div>
-                        {linked ? (
-                          <span style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '0.375rem',
-                            padding: '0.4375rem 0.875rem',
-                            borderRadius: '6px',
-                            backgroundColor: '#f1f5f9',
-                            color: '#475569',
-                            fontSize: '0.8125rem',
-                            fontWeight: 500,
-                          }}>
-                            <CheckCircle2 size={14} color="#059669" />
-                            <span>Linked</span>
-                          </span>
-                        ) : (
                           <button
                             type="button"
-                            onClick={() => handleLinkRepo(repo)}
-                            disabled={isLinking}
+                            onClick={() => setPipelineModalRepo(repo)}
                             style={{
                               display: 'inline-flex',
                               alignItems: 'center',
                               gap: '0.375rem',
                               padding: '0.5rem 0.875rem',
-                              backgroundColor: isLinking ? '#93c5fd' : '#0284c7',
+                              backgroundColor: '#0284c7',
                               color: '#ffffff',
                               border: 'none',
                               borderRadius: '6px',
                               fontSize: '0.8125rem',
                               fontWeight: 500,
-                              cursor: isLinking ? 'not-allowed' : 'pointer',
+                              cursor: 'pointer',
                             }}
                           >
-                            <Plus size={14} />
-                            <span>{isLinking ? 'Linking...' : 'Link to Platform'}</span>
+                            <PlayCircle size={14} />
+                            <span>Create CI/CD Pipeline</span>
                           </button>
-                        )}
+                        </div>
                       </div>
-                    </div>
-                  );
-                })}
-              </div>
+                    );
+                  })}
+                </div>
+              )}
 
               {/* Pagination Controls */}
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 0.5rem' }}>
@@ -992,6 +1159,13 @@ export default function RepositoriesPage() {
           </div>
         </div>
       )}
+      {/* Create CI/CD Pipeline Configuration Modal */}
+      <CreatePipelineModal
+        isOpen={Boolean(pipelineModalRepo)}
+        repository={pipelineModalRepo}
+        onClose={() => setPipelineModalRepo(null)}
+        onCreated={handlePipelineCreated}
+      />
     </div>
   );
 }

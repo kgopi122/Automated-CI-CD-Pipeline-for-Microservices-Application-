@@ -25,7 +25,6 @@ export default function AppLayout() {
   const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
   const dropdownRef = useRef(null);
 
-  // Close profile dropdown on outside click
   useEffect(() => {
     function handleClickOutside(event) {
       if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
@@ -36,7 +35,6 @@ export default function AppLayout() {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  // Close dropdown on Escape key
   useEffect(() => {
     function handleKeyDown(event) {
       if (event.key === 'Escape') {
@@ -48,7 +46,6 @@ export default function AppLayout() {
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, []);
 
-  // Auto-close mobile drawer on route transition
   useEffect(() => {
     setMobileMenuOpen(false);
   }, [location.pathname]);
@@ -68,11 +65,13 @@ export default function AppLayout() {
     { label: 'Settings', to: '/settings', icon: Settings },
   ];
 
-  // Resolve breadcrumb/title from path
   const getPageTitle = (pathname) => {
     if (pathname === '/') return 'Overview';
     const segment = pathname.split('/')[1];
     if (!segment) return 'Overview';
+    if (segment === 'builds' && pathname.split('/')[2]) {
+      return `Build #${pathname.split('/')[2]}`;
+    }
     return segment.charAt(0).toUpperCase() + segment.slice(1);
   };
 
@@ -88,7 +87,7 @@ export default function AppLayout() {
   const userInitials = getUserInitials(user);
 
   return (
-    <div style={{ display: 'flex', minHeight: '100vh', backgroundColor: '#f8fafc', color: '#0f172a' }}>
+    <div style={{ display: 'flex', minHeight: '100vh', backgroundColor: 'var(--bg-canvas)', color: 'var(--text-primary)' }}>
       {/* Mobile Drawer Backdrop */}
       {mobileMenuOpen && (
         <div
@@ -97,7 +96,8 @@ export default function AppLayout() {
           style={{
             position: 'fixed',
             inset: 0,
-            backgroundColor: 'rgba(15, 23, 42, 0.4)',
+            backgroundColor: 'rgba(15, 23, 42, 0.5)',
+            backdropFilter: 'blur(2px)',
             zIndex: 40,
             transition: 'opacity 0.2s ease',
           }}
@@ -112,9 +112,9 @@ export default function AppLayout() {
           top: 0,
           bottom: 0,
           left: 0,
-          width: '240px',
-          backgroundColor: '#ffffff',
-          borderRight: '1px solid #e2e8f0',
+          width: '248px',
+          backgroundColor: 'var(--bg-sidebar)',
+          borderRight: '1px solid #1e293b',
           display: 'flex',
           flexDirection: 'column',
           zIndex: 50,
@@ -130,16 +130,16 @@ export default function AppLayout() {
           alignItems: 'center',
           justifyContent: 'space-between',
           padding: '0 1.25rem',
-          borderBottom: '1px solid #f1f5f9',
+          borderBottom: '1px solid #1e293b',
         }}>
           <NavLink
             to="/"
             style={{
               display: 'flex',
               alignItems: 'center',
-              gap: '0.625rem',
+              gap: '0.675rem',
               textDecoration: 'none',
-              color: '#0f172a',
+              color: '#f8fafc',
             }}
           >
             <div style={{
@@ -151,15 +151,20 @@ export default function AppLayout() {
               borderRadius: '8px',
               backgroundColor: '#0284c7',
               color: '#ffffff',
+              boxShadow: '0 2px 6px rgba(2, 132, 199, 0.35)',
             }}>
-              <Terminal size={18} />
+              <Terminal size={17} />
             </div>
-            <span style={{ fontWeight: 700, fontSize: '1rem', letterSpacing: '-0.02em' }}>
-              CI/CD Platform
-            </span>
+            <div>
+              <div style={{ fontWeight: 700, fontSize: '0.9375rem', letterSpacing: '-0.02em', lineHeight: 1.15 }}>
+                CI/CD Platform
+              </div>
+              <div style={{ fontSize: '0.6875rem', color: '#94a3b8', fontWeight: 500 }}>
+                Automation Console
+              </div>
+            </div>
           </NavLink>
 
-          {/* Mobile Close Button */}
           <button
             type="button"
             onClick={() => setMobileMenuOpen(false)}
@@ -169,7 +174,7 @@ export default function AppLayout() {
               display: 'none',
               background: 'none',
               border: 'none',
-              color: '#64748b',
+              color: '#94a3b8',
               cursor: 'pointer',
               padding: '0.25rem',
             }}
@@ -185,12 +190,12 @@ export default function AppLayout() {
             fontWeight: 700,
             textTransform: 'uppercase',
             letterSpacing: '0.08em',
-            color: '#94a3b8',
-            padding: '0 0.5rem 0.5rem 0.5rem',
+            color: '#64748b',
+            padding: '0 0.75rem 0.55rem 0.75rem',
           }}>
-            Navigation
+            Workspace
           </div>
-          <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+          <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
             {navItems.map((item) => {
               const Icon = item.icon;
               return (
@@ -198,23 +203,16 @@ export default function AppLayout() {
                   <NavLink
                     to={item.to}
                     end={item.to === '/'}
-                    style={({ isActive }) => ({
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '0.75rem',
-                      padding: '0.625rem 0.75rem',
-                      borderRadius: '6px',
-                      textDecoration: 'none',
-                      fontSize: '0.875rem',
-                      fontWeight: isActive ? 600 : 500,
-                      color: isActive ? '#0284c7' : '#475569',
-                      backgroundColor: isActive ? '#f0f9ff' : 'transparent',
-                      borderLeft: isActive ? '3px solid #0284c7' : '3px solid transparent',
-                      transition: 'all 0.15s ease',
-                    })}
+                    className={({ isActive }) =>
+                      `sidebar-nav-link ${isActive ? 'sidebar-nav-link-active' : ''}`
+                    }
                   >
-                    <Icon size={18} />
-                    <span>{item.label}</span>
+                    {({ isActive }) => (
+                      <>
+                        <Icon size={18} color={isActive ? '#38bdf8' : '#94a3b8'} />
+                        <span>{item.label}</span>
+                      </>
+                    )}
                   </NavLink>
                 </li>
               );
@@ -222,26 +220,30 @@ export default function AppLayout() {
           </ul>
         </nav>
 
-        {/* Sidebar Footer with Status Badge */}
+        {/* Sidebar Footer */}
         <div style={{
-          padding: '0.875rem 1rem',
-          borderTop: '1px solid #f1f5f9',
-          backgroundColor: '#fafafa',
+          padding: '0.875rem 1.125rem',
+          borderTop: '1px solid #1e293b',
+          backgroundColor: 'rgba(15, 23, 42, 0.7)',
         }}>
           <div style={{
             display: 'flex',
             alignItems: 'center',
-            gap: '0.5rem',
+            justifyContent: 'space-between',
             fontSize: '0.75rem',
-            color: '#64748b',
+            color: '#94a3b8',
           }}>
-            <div style={{
-              width: '8px',
-              height: '8px',
-              borderRadius: '50%',
-              backgroundColor: '#10b981',
-            }} />
-            <span>Platform Online (v1.0)</span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <span style={{
+                width: '8px',
+                height: '8px',
+                borderRadius: '50%',
+                backgroundColor: '#10b981',
+                boxShadow: '0 0 0 3px rgba(16, 185, 129, 0.2)',
+              }} />
+              <span style={{ color: '#cbd5e1', fontWeight: 500 }}>Controller Online</span>
+            </div>
+            <span style={{ fontSize: '0.6875rem', color: '#64748b' }}>v1.0</span>
           </div>
         </div>
       </aside>
@@ -249,26 +251,28 @@ export default function AppLayout() {
       {/* Main Container Area */}
       <div style={{
         flex: 1,
-        marginLeft: '240px',
+        marginLeft: '248px',
         display: 'flex',
         flexDirection: 'column',
         minHeight: '100vh',
+        minWidth: 0,
       }} className="main-content-responsive">
         {/* Top Navigation Bar */}
         <header style={{
           height: '60px',
-          backgroundColor: '#ffffff',
-          borderBottom: '1px solid #e2e8f0',
+          backgroundColor: 'rgba(255, 255, 255, 0.92)',
+          backdropFilter: 'blur(8px)',
+          borderBottom: '1px solid var(--border-default)',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          padding: '0 1.5rem',
+          padding: '0 1.75rem',
           position: 'sticky',
           top: 0,
           zIndex: 30,
         }}>
           {/* Left: Mobile Toggle & Page Title */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.875rem', minWidth: 0 }}>
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
@@ -277,22 +281,29 @@ export default function AppLayout() {
               style={{
                 display: 'none',
                 background: 'none',
-                border: 'none',
+                border: '1px solid var(--border-default)',
+                borderRadius: '6px',
                 color: '#334155',
                 cursor: 'pointer',
-                padding: '0.25rem',
+                padding: '0.35rem',
               }}
             >
-              <Menu size={22} />
+              <Menu size={20} />
             </button>
-            <h2 style={{
-              fontSize: '1.125rem',
-              fontWeight: 600,
-              color: '#0f172a',
-              margin: 0,
-            }}>
-              {getPageTitle(location.pathname)}
-            </h2>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.625rem', minWidth: 0 }}>
+              <h2 style={{
+                fontSize: '1.0625rem',
+                fontWeight: 600,
+                color: 'var(--text-primary)',
+                letterSpacing: '-0.01em',
+                margin: 0,
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+              }}>
+                {getPageTitle(location.pathname)}
+              </h2>
+            </div>
           </div>
 
           {/* Right: Authenticated User Profile Dropdown */}
@@ -306,36 +317,36 @@ export default function AppLayout() {
               style={{
                 display: 'flex',
                 alignItems: 'center',
-                gap: '0.625rem',
-                background: 'none',
-                border: '1px solid #e2e8f0',
+                gap: '0.55rem',
+                background: 'var(--bg-surface)',
+                border: '1px solid var(--border-default)',
                 borderRadius: '9999px',
-                padding: '0.25rem 0.625rem 0.25rem 0.25rem',
+                padding: '0.25rem 0.7rem 0.25rem 0.25rem',
                 cursor: 'pointer',
-                transition: 'border-color 0.15s ease',
+                boxShadow: 'var(--shadow-xs)',
+                transition: 'border-color 0.15s ease, background-color 0.15s ease',
               }}
             >
               <div style={{
-                width: '30px',
-                height: '30px',
+                width: '28px',
+                height: '28px',
                 borderRadius: '50%',
                 backgroundColor: '#0284c7',
                 color: '#ffffff',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                fontSize: '0.8125rem',
+                fontSize: '0.75rem',
                 fontWeight: 600,
               }}>
                 {userInitials}
               </div>
-              <span style={{ fontSize: '0.875rem', fontWeight: 500, color: '#334155' }}>
+              <span style={{ fontSize: '0.8125rem', fontWeight: 500, color: '#334155' }}>
                 {user?.username || 'User'}
               </span>
               <ChevronDown size={14} color="#64748b" />
             </button>
 
-            {/* Profile Dropdown Menu */}
             {profileDropdownOpen && (
               <div
                 role="menu"
@@ -343,22 +354,21 @@ export default function AppLayout() {
                 style={{
                   position: 'absolute',
                   right: 0,
-                  top: '115%',
-                  width: '230px',
+                  top: 'calc(100% + 6px)',
+                  width: '240px',
                   backgroundColor: '#ffffff',
-                  border: '1px solid #e2e8f0',
-                  borderRadius: '8px',
-                  boxShadow: '0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -4px rgba(0, 0, 0, 0.1)',
+                  border: '1px solid var(--border-default)',
+                  borderRadius: '10px',
+                  boxShadow: 'var(--shadow-lg)',
                   zIndex: 50,
                   overflow: 'hidden',
                 }}
               >
-                {/* User Summary Header */}
-                <div style={{ padding: '0.875rem 1rem', borderBottom: '1px solid #f1f5f9' }}>
-                  <div style={{ fontWeight: 600, fontSize: '0.875rem', color: '#0f172a' }}>
+                <div style={{ padding: '0.875rem 1rem', borderBottom: '1px solid var(--border-subtle)', backgroundColor: '#fafafa' }}>
+                  <div style={{ fontWeight: 600, fontSize: '0.875rem', color: 'var(--text-primary)' }}>
                     {user?.fullName || user?.username || 'Authenticated User'}
                   </div>
-                  <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '0.125rem' }}>
+                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '0.125rem', wordBreak: 'break-all' }}>
                     {user?.email || 'user@platform.local'}
                   </div>
                   <div style={{
@@ -367,23 +377,23 @@ export default function AppLayout() {
                     gap: '0.25rem',
                     marginTop: '0.5rem',
                     padding: '0.15rem 0.5rem',
-                    backgroundColor: '#f1f5f9',
+                    backgroundColor: '#e0f2fe',
                     borderRadius: '4px',
                     fontSize: '0.6875rem',
                     fontWeight: 600,
-                    color: '#475569',
+                    color: '#0369a1',
                     textTransform: 'uppercase',
                   }}>
-                    <Shield size={12} />
+                    <Shield size={11} />
                     <span>{user?.role || 'DEVELOPER'}</span>
                   </div>
                 </div>
 
-                {/* Dropdown Actions */}
-                <div style={{ padding: '0.375rem 0' }}>
+                <div style={{ padding: '0.375rem' }}>
                   <button
                     type="button"
                     role="menuitem"
+                    className="dropdown-item-btn"
                     onClick={() => {
                       setProfileDropdownOpen(false);
                       navigate('/settings');
@@ -393,8 +403,10 @@ export default function AppLayout() {
                       display: 'flex',
                       alignItems: 'center',
                       gap: '0.625rem',
-                      padding: '0.5rem 1rem',
-                      fontSize: '0.875rem',
+                      padding: '0.5rem 0.75rem',
+                      borderRadius: '6px',
+                      fontSize: '0.8125rem',
+                      fontWeight: 500,
                       color: '#334155',
                       background: 'none',
                       border: 'none',
@@ -402,21 +414,24 @@ export default function AppLayout() {
                       cursor: 'pointer',
                     }}
                   >
-                    <User size={16} color="#64748b" />
+                    <User size={15} color="#64748b" />
                     <span>Profile &amp; Settings</span>
                   </button>
 
                   <button
                     type="button"
                     role="menuitem"
+                    className="dropdown-item-btn"
                     onClick={handleLogout}
                     style={{
                       width: '100%',
                       display: 'flex',
                       alignItems: 'center',
                       gap: '0.625rem',
-                      padding: '0.5rem 1rem',
-                      fontSize: '0.875rem',
+                      padding: '0.5rem 0.75rem',
+                      borderRadius: '6px',
+                      fontSize: '0.8125rem',
+                      fontWeight: 500,
                       color: '#dc2626',
                       background: 'none',
                       border: 'none',
@@ -424,7 +439,7 @@ export default function AppLayout() {
                       cursor: 'pointer',
                     }}
                   >
-                    <LogOut size={16} />
+                    <LogOut size={15} />
                     <span>Sign out</span>
                   </button>
                 </div>
@@ -433,14 +448,18 @@ export default function AppLayout() {
           </div>
         </header>
 
-        {/* Main Content View with Nested Route Outlet */}
-        <main style={{
-          flex: 1,
-          padding: '2rem',
-          maxWidth: '1280px',
-          width: '100%',
-          boxSizing: 'border-box',
-        }}>
+        {/* Main Content View */}
+        <main
+          className="main-content-inner"
+          style={{
+            flex: 1,
+            padding: '1.75rem 2rem',
+            maxWidth: '1320px',
+            width: '100%',
+            margin: '0 auto',
+            boxSizing: 'border-box',
+          }}
+        >
           <Outlet />
         </main>
       </div>

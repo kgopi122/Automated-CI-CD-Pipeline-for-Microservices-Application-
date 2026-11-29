@@ -90,6 +90,24 @@ export const githubService = {
   async unlinkRepository(repoId) {
     await api.delete(`/github/repositories/${repoId}`);
   },
+
+  /**
+   * Lists branches for a GitHub repository.
+   */
+  async getRepositoryBranches(githubRepoId) {
+    const response = await api.get(`/github/repositories/${githubRepoId}/branches`);
+    return response.data; // List<String>
+  },
+
+  /**
+   * Inspects repository files and detects technology stack & suggested commands.
+   */
+  async detectProjectStack(githubRepoId, branch) {
+    const response = await api.get(`/github/repositories/${githubRepoId}/detect-stack`, {
+      params: branch ? { branch } : undefined,
+    });
+    return response.data; // ProjectDetectionResponse
+  },
 };
 
 export default githubService;

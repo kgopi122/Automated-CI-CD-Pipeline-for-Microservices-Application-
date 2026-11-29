@@ -167,6 +167,33 @@ public class DefaultBuildOrchestrationEngine implements BuildOrchestrationEngine
         // 3. Initialize build stages idempotently
         stageCoordinator.initializeStages(trustedUserId, buildId, null);
 
+        // Guard: prevent repeated execution if stages were already finalized (e.g. legacy/recovered PENDING build)
+        if (stageCoordinator.isStageCompleted(trustedUserId, buildId, 4)
+                || stageCoordinator.isStageCompleted(trustedUserId, buildId, 1)) {
+            log.warn("Build ID {} is PENDING but stages are already completed/finalized; reconciling terminal state to prevent repeat execution", buildId);
+            BuildStatus reconciledStatus = BuildStatus.FAILED;
+            try {
+                Build reconciled = buildService.transitionStatus(trustedUserId, buildId, reconciledStatus);
+                if (reconciled != null) {
+                    build = reconciled;
+                }
+            } catch (Exception reconcileEx) {
+                log.debug("Reconciliation transition skipped for build ID {}: {}", buildId, reconcileEx.getMessage());
+            }
+            if (concurrencyLimiter != null) {
+                concurrencyLimiter.releaseOrRecoverSlot(buildId, "Reconciled already-finalized build");
+            }
+            return BuildExecutionResult.failure(
+                    buildId,
+                    configuredEngineType,
+                    build.getStartedAt() != null ? build.getStartedAt() : Instant.now(),
+                    build.getCompletedAt() != null ? build.getCompletedAt() : Instant.now(),
+                    build.getErrorMessage() != null ? build.getErrorMessage() : "Build already finalized",
+                    null,
+                    Collections.emptyMap()
+            );
+        }
+
         LogTrackingContext logContext = new LogTrackingContext();
 
         // Record initial orchestration event
@@ -650,14 +677,27 @@ public class DefaultBuildOrchestrationEngine implements BuildOrchestrationEngine
                     .orElseThrow(() -> new ResourceNotFoundException("Build not found during finalization: " + buildId));
 
             if (targetStatus != null && build.getStatus() != targetStatus) {
-                buildService.transitionStatus(trustedUserId, buildId, targetStatus);
+                Build transitioned = buildService.transitionStatus(trustedUserId, buildId, targetStatus);
+                build = transitioned != null
+                        ? transitioned
+                        : buildRepository.findByIdAndUserId(buildId, trustedUserId).orElse(build);
+                if (build.getStatus() != targetStatus) {
+                    build.setStatus(targetStatus);
+                }
             }
             if (imageTag != null) {
-                buildService.updateImageTag(trustedUserId, buildId, imageTag);
+                Build updatedImage = buildService.updateImageTag(trustedUserId, buildId, imageTag);
+                if (updatedImage != null) {
+                    build = updatedImage;
+                }
             }
             if (errorMessage != null && !errorMessage.isBlank() && (build.getErrorMessage() == null || build.getErrorMessage().isBlank())) {
-                build.setErrorMessage(com.platform.cicd.common.SecureLogSanitizer.sanitize(errorMessage));
-                buildRepository.save(build);
+                Build latestBuild = buildRepository.findByIdAndUserId(buildId, trustedUserId).orElse(build);
+                if (targetStatus != null && latestBuild.getStatus() == BuildStatus.PENDING) {
+                    latestBuild.setStatus(targetStatus);
+                }
+                latestBuild.setErrorMessage(com.platform.cicd.common.SecureLogSanitizer.sanitize(errorMessage));
+                build = buildRepository.save(latestBuild);
             }
 
             // Concurrency permit management: release only on confirmed remote termination

@@ -41,7 +41,7 @@ import java.util.Objects;
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
-@ToString(exclude = {"build", "user", "repository"})
+@ToString(exclude = {"build", "user", "repository", "envVariablesEncrypted"})
 public class Deployment {
 
     @Id
@@ -60,8 +60,19 @@ public class Deployment {
     @JoinColumn(name = "repository_id", referencedColumnName = "id", nullable = false)
     private Repository repository;
 
+    @Column(name = "pipeline_id")
+    private Long pipelineId;
+
     @Column(name = "environment_name", length = 64, nullable = false)
     private String environmentName;
+
+    @Column(name = "deployment_mode", length = 32, nullable = false)
+    @Builder.Default
+    private String deploymentMode = "CONTAINER";
+
+    @Column(name = "restart_policy", length = 32, nullable = false)
+    @Builder.Default
+    private String restartPolicy = "unless-stopped";
 
     @Column(name = "container_id", length = 128)
     private String containerId;
@@ -78,6 +89,9 @@ public class Deployment {
     @Column(name = "allocated_port")
     private Integer allocatedPort;
 
+    @Column(name = "container_port")
+    private Integer containerPort;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "status", length = 32, nullable = false)
     @Builder.Default
@@ -88,8 +102,50 @@ public class Deployment {
     @Builder.Default
     private DeploymentHealthStatus healthStatus = DeploymentHealthStatus.UNKNOWN;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "approval_status", length = 32, nullable = false)
+    @Builder.Default
+    private DeploymentApprovalStatus approvalStatus = DeploymentApprovalStatus.PENDING;
+
+    @Column(name = "approved_by")
+    private Long approvedBy;
+
+    @Column(name = "approved_at")
+    private Instant approvedAt;
+
+    @Column(name = "approval_comment", length = 512)
+    private String approvalComment;
+
+    @Column(name = "env_variables_encrypted", columnDefinition = "TEXT")
+    private String envVariablesEncrypted;
+
+    @Column(name = "image_tag", length = 255)
+    private String imageTag;
+
+    @Column(name = "docker_image_name", length = 255)
+    private String dockerImageName;
+
+    @Column(name = "image_published", nullable = false)
+    @Builder.Default
+    private Boolean imagePublished = false;
+
+    @Column(name = "health_check_path", length = 255)
+    private String healthCheckPath;
+
+    @Column(name = "error_message", columnDefinition = "TEXT")
+    private String errorMessage;
+
+    @Column(name = "log_storage_uri", length = 512)
+    private String logStorageUri;
+
     @Column(name = "last_health_check")
     private Instant lastHealthCheck;
+
+    @Column(name = "started_at")
+    private Instant startedAt;
+
+    @Column(name = "stopped_at")
+    private Instant stoppedAt;
 
     @Column(name = "expires_at")
     private Instant expiresAt;

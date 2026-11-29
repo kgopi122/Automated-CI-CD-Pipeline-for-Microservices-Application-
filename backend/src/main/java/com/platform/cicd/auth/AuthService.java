@@ -32,19 +32,54 @@ public class AuthService {
 
     @Transactional
     public AuthResponse register(RegisterRequest request) {
+        String encodedPassword = passwordEncoder.encode(request.getPassword());
+
         if (userRepository.existsByEmail(request.getEmail())) {
+            User existing = userRepository.findByEmail(request.getEmail()).orElse(null);
+            if (existing != null && (existing.getPasswordHash() == null || existing.getPasswordHash().isBlank())) {
+                existing.setPasswordHash(encodedPassword);
+                if (request.getFullName() != null) {
+                    existing.setFullName(request.getFullName());
+                }
+                existing.setStatus(UserStatus.ACTIVE);
+                User savedUser = userRepository.save(existing);
+                userDetailsService.registerCredential(savedUser.getId(), encodedPassword);
+                CustomUserDetails userDetails = new CustomUserDetails(savedUser, encodedPassword);
+                String token = jwtService.generateToken(userDetails);
+                return AuthResponse.builder()
+                        .token(token)
+                        .tokenType("Bearer")
+                        .user(UserProfileResponse.fromEntity(savedUser))
+                        .build();
+            }
             throw new ResourceConflictException("Email already in use: " + request.getEmail());
         }
         if (userRepository.existsByUsername(request.getUsername())) {
+            User existing = userRepository.findByUsername(request.getUsername()).orElse(null);
+            if (existing != null && (existing.getPasswordHash() == null || existing.getPasswordHash().isBlank())) {
+                existing.setPasswordHash(encodedPassword);
+                if (request.getFullName() != null) {
+                    existing.setFullName(request.getFullName());
+                }
+                existing.setStatus(UserStatus.ACTIVE);
+                User savedUser = userRepository.save(existing);
+                userDetailsService.registerCredential(savedUser.getId(), encodedPassword);
+                CustomUserDetails userDetails = new CustomUserDetails(savedUser, encodedPassword);
+                String token = jwtService.generateToken(userDetails);
+                return AuthResponse.builder()
+                        .token(token)
+                        .tokenType("Bearer")
+                        .user(UserProfileResponse.fromEntity(savedUser))
+                        .build();
+            }
             throw new ResourceConflictException("Username already in use: " + request.getUsername());
         }
-
-        String encodedPassword = passwordEncoder.encode(request.getPassword());
 
         User user = User.builder()
                 .username(request.getUsername())
                 .email(request.getEmail())
                 .fullName(request.getFullName())
+                .passwordHash(encodedPassword)
                 .role(UserRole.ROLE_USER)
                 .status(UserStatus.ACTIVE)
                 .build();

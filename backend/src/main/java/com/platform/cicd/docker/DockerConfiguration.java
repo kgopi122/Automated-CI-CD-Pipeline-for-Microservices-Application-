@@ -60,6 +60,11 @@ public class DockerConfiguration {
         if (properties.getHost() != null && !properties.getHost().isBlank()) {
             String host = properties.getHost().trim();
             configBuilder.withDockerHost(host);
+        } else {
+            // Default to platform-specific local daemon when host is blank/null
+            String os = System.getProperty("os.name", "").toLowerCase();
+            String defaultHost = os.contains("win") ? "npipe:////./pipe/docker_engine" : "unix:///var/run/docker.sock";
+            configBuilder.withDockerHost(defaultHost);
         }
 
         if (properties.isTlsVerify()) {
@@ -71,6 +76,13 @@ public class DockerConfiguration {
 
         DockerClientConfig clientConfig = configBuilder.build();
         URI dockerHost = clientConfig.getDockerHost();
+        if (dockerHost == null || dockerHost.getScheme() == null || dockerHost.toString().isBlank()) {
+            String os = System.getProperty("os.name", "").toLowerCase();
+            String defaultHost = os.contains("win") ? "npipe:////./pipe/docker_engine" : "unix:///var/run/docker.sock";
+            configBuilder.withDockerHost(defaultHost);
+            clientConfig = configBuilder.build();
+            dockerHost = clientConfig.getDockerHost();
+        }
 
         // Never log certificate contents or keys; only log non-sensitive metadata
         log.info("Configuring Docker client: endpoint={}, tlsVerify={}, connectTimeout={}ms, responseTimeout={}ms",

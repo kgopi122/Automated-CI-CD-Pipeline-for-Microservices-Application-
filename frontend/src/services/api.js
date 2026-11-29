@@ -75,10 +75,15 @@ api.interceptors.response.use(
     // Only process when a response object is returned with HTTP 401
     if (error.response && error.response.status === 401) {
       const requestUrl = error.config?.url || '';
-      // Do not treat failed login/registration attempts as invalid sessions
+      const msg = String(error.response?.data?.message || error.response?.data?.error || '').toLowerCase();
+      // Do not treat failed login/registration attempts or upstream GitHub/OAuth/Jenkins 401s as invalid platform JWT sessions
       const isAuthAttempt = requestUrl.includes('/auth/login') || requestUrl.includes('/auth/register');
+      const isExternalIntegration401 = requestUrl.includes('/github/')
+        || msg.includes('github')
+        || msg.includes('oauth')
+        || msg.includes('jenkins');
 
-      if (!isAuthAttempt) {
+      if (!isAuthAttempt && !isExternalIntegration401) {
         tokenStorage.clearToken();
         if (typeof onUnauthorizedHandler === 'function') {
           try {

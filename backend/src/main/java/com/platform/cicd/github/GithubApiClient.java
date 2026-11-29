@@ -18,7 +18,9 @@ import org.springframework.web.client.HttpStatusCodeException;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestTemplate;
 import org.springframework.web.util.UriComponentsBuilder;
+import org.springframework.web.util.UriUtils;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.Collections;
@@ -93,14 +95,43 @@ public class GithubApiClient {
         }
     }
 
+    public List<GithubRepoDto> getPublicUserRepositories(String githubUsername, int page, int perPage) {
+        if (githubUsername == null || githubUsername.isBlank()) {
+            return Collections.emptyList();
+        }
+        int validPage = Math.max(page, 1);
+        int validPerPage = (perPage > 0 && perPage <= 100) ? perPage : 30;
+        String encodedUser = UriUtils.encodePathSegment(githubUsername.trim(), StandardCharsets.UTF_8);
+
+        String uri = UriComponentsBuilder.fromHttpUrl(apiUrl + "/users/" + encodedUser + "/repos")
+                .queryParam("page", validPage)
+                .queryParam("per_page", validPerPage)
+                .queryParam("sort", "updated")
+                .queryParam("direction", "desc")
+                .toUriString();
+
+        try {
+            ResponseEntity<GithubRepoDto[]> response = restTemplate.exchange(
+                    uri,
+                    HttpMethod.GET,
+                    new HttpEntity<>(buildOptionalHeaders(null)),
+                    GithubRepoDto[].class
+            );
+            GithubRepoDto[] body = response.getBody();
+            return body != null ? Arrays.asList(body) : Collections.emptyList();
+        } catch (Exception ex) {
+            log.warn("Could not fetch public repositories for GitHub user [{}]: {}", githubUsername, ex.getMessage());
+            return Collections.emptyList();
+        }
+    }
+
     public GithubRepoDto getRepositoryById(String accessToken, Long githubRepoId) {
-        validateAccessToken(accessToken);
         if (githubRepoId == null) {
             throw new IllegalArgumentException("GitHub repository ID must not be null");
         }
 
         String uri = apiUrl + "/repositories/" + githubRepoId;
-        HttpEntity<Void> requestEntity = new HttpEntity<>(buildHeaders(accessToken));
+        HttpEntity<Void> requestEntity = new HttpEntity<>(buildOptionalHeaders(accessToken));
 
         try {
             ResponseEntity<GithubRepoDto> response = restTemplate.exchange(
@@ -154,6 +185,266 @@ public class GithubApiClient {
         } catch (Exception e) {
             log.warn("Error checking GitHub repository access for ID {}: {}", githubRepoId, e.getMessage());
             return false;
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    public List<String> getRepositoryBranches(String accessToken, String owner, String repo) {
+        if (owner == null || owner.isBlank() || repo == null || repo.isBlank()) {
+            return Collections.emptyList();
+        }
+
+        List<String> allBranches = new java.util.ArrayList<>();
+        int maxPages = 10;
+        for (int page = 1; page <= maxPages; page++) {
+            String uri = UriComponentsBuilder.fromHttpUrl(apiUrl + "/repos/" + owner + "/" + repo + "/branches")
+                    .queryParam("per_page", 100)
+                    .queryParam("page", page)
+                    .toUriString();
+            HttpEntity<Void> requestEntity = new HttpEntity<>(buildOptionalHeaders(accessToken));
+
+            try {
+                ResponseEntity<List> response = restTemplate.exchange(uri, HttpMethod.GET, requestEntity, List.class);
+                List<Map<String, Object>> body = response.getBody();
+                if (body == null || body.isEmpty()) {
+                    break;
+                }
+                List<String> pageBranches = body.stream()
+                        .map(item -> item.get("name"))
+                        .filter(name -> name instanceof String && !((String) name).isBlank())
+                        .map(String.class::cast)
+                        .toList();
+                allBranches.addAll(pageBranches);
+                if (body.size() < 100) {
+                    break;
+                }
+            } catch (HttpStatusCodeException ex) {
+                if (ex.getStatusCode().value() == 401) {
+                    throw new BadCredentialsException("GitHub access token is invalid or expired. Please reconnect your account.");
+                }
+                log.warn("Failed to list branches for {}/{} (page {}): HTTP {}", owner, repo, page, ex.getStatusCode().value());
+                handleHttpError("list branches for " + owner + "/" + repo, ex);
+            } catch (RestClientException ex) {
+                log.warn("Network error listing branches for {}/{} (page {}): {}", owner, repo, page, ex.getMessage());
+                throw new IllegalArgumentException("GitHub API unavailable while retrieving branches: " + ex.getMessage(), ex);
+            }
+        }
+        log.info("GitHub branch API succeeded for {}/{}: retrieved {} branch(es)", owner, repo, allBranches.size());
+        return allBranches;
+    }
+
+    public record TreeFetchResult(List<String> paths, boolean truncated) {}
+
+    public record CommitSummary(String sha, String message) {}
+
+    @SuppressWarnings("unchecked")
+    public List<String> getRepositoryTreePaths(String accessToken, String owner, String repo, String branch) {
+        return getRepositoryTreeResult(accessToken, owner, repo, branch).paths();
+    }
+
+    @SuppressWarnings("unchecked")
+    public TreeFetchResult getRepositoryTreeResult(String accessToken, String owner, String repo, String branch) {
+        if (owner == null || owner.isBlank() || repo == null || repo.isBlank()) {
+            return new TreeFetchResult(Collections.emptyList(), false);
+        }
+        String ref = (branch != null && !branch.isBlank()) ? branch.trim() : "HEAD";
+        String encodedRef = org.springframework.web.util.UriUtils.encodePath(ref, StandardCharsets.UTF_8);
+        String uri = UriComponentsBuilder.fromHttpUrl(apiUrl + "/repos/" + owner + "/" + repo + "/git/trees/" + encodedRef)
+                .queryParam("recursive", "1")
+                .toUriString();
+        HttpEntity<Void> requestEntity = new HttpEntity<>(buildOptionalHeaders(accessToken));
+
+        try {
+            ResponseEntity<Map> response = restTemplate.exchange(uri, HttpMethod.GET, requestEntity, Map.class);
+            Map<String, Object> body = response.getBody();
+            if (body != null && body.get("tree") instanceof List<?> treeList) {
+                boolean truncated = Boolean.TRUE.equals(body.get("truncated"));
+                List<String> paths = treeList.stream()
+                        .filter(Map.class::isInstance)
+                        .map(Map.class::cast)
+                        .filter(entry -> "blob".equals(entry.get("type")))
+                        .map(entry -> entry.get("path"))
+                        .filter(p -> p instanceof String && !((String) p).isBlank())
+                        .map(String.class::cast)
+                        .limit(500)
+                        .toList();
+                if (truncated) {
+                    log.warn("GitHub recursive tree was truncated for {}/{}@{}; augmenting via contents fallback", owner, repo, ref);
+                    java.util.LinkedHashSet<String> merged = new java.util.LinkedHashSet<>(paths);
+                    merged.addAll(fetchContentsFallback(accessToken, owner, repo, branch));
+                    return new TreeFetchResult(new java.util.ArrayList<>(merged), true);
+                }
+                if (!paths.isEmpty()) {
+                    return new TreeFetchResult(paths, false);
+                }
+            }
+        } catch (Exception ex) {
+            log.debug("Recursive tree fetch failed for {}/{}@{}, falling back to root contents: {}", owner, repo, ref, ex.getMessage());
+        }
+        return new TreeFetchResult(getRepositoryRootFiles(accessToken, owner, repo, branch), false);
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<String> fetchContentsFallback(String accessToken, String owner, String repo, String branch) {
+        List<String> discovered = new java.util.ArrayList<>();
+        try {
+            UriComponentsBuilder rootUri = UriComponentsBuilder.fromHttpUrl(apiUrl + "/repos/" + owner + "/" + repo + "/contents/");
+            if (branch != null && !branch.isBlank()) {
+                rootUri.queryParam("ref", branch.trim());
+            }
+            ResponseEntity<List> rootResp = restTemplate.exchange(rootUri.toUriString(), HttpMethod.GET, new HttpEntity<>(buildOptionalHeaders(accessToken)), List.class);
+            List<Map<String, Object>> items = rootResp.getBody();
+            if (items == null) return discovered;
+            int dirsVisited = 0;
+            for (Map<String, Object> item : items) {
+                String type = String.valueOf(item.get("type"));
+                String path = item.get("path") != null ? String.valueOf(item.get("path")) : null;
+                if (path == null) continue;
+                if ("file".equals(type)) {
+                    discovered.add(path);
+                } else if ("dir".equals(type) && dirsVisited < 15) {
+                    dirsVisited++;
+                    UriComponentsBuilder subUri = UriComponentsBuilder.fromHttpUrl(apiUrl + "/repos/" + owner + "/" + repo + "/contents/" + path);
+                    if (branch != null && !branch.isBlank()) subUri.queryParam("ref", branch.trim());
+                    try {
+                        ResponseEntity<List> subResp = restTemplate.exchange(subUri.toUriString(), HttpMethod.GET, new HttpEntity<>(buildOptionalHeaders(accessToken)), List.class);
+                        if (subResp.getBody() != null) {
+                            for (Object subObj : subResp.getBody()) {
+                                if (subObj instanceof Map<?, ?> subMap && subMap.get("path") != null) {
+                                    discovered.add(String.valueOf(subMap.get("path")));
+                                }
+                            }
+                        }
+                    } catch (Exception ignored) {
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return discovered;
+    }
+
+    @SuppressWarnings("unchecked")
+    public Optional<CommitSummary> getLatestCommit(String accessToken, String owner, String repo, String branch) {
+        if (owner == null || owner.isBlank() || repo == null || repo.isBlank() || branch == null || branch.isBlank()) {
+            return Optional.empty();
+        }
+        String encodedRef = org.springframework.web.util.UriUtils.encodePath(branch.trim(), StandardCharsets.UTF_8);
+        String uri = apiUrl + "/repos/" + owner + "/" + repo + "/commits/" + encodedRef;
+        try {
+            ResponseEntity<Map> response = restTemplate.exchange(uri, HttpMethod.GET, new HttpEntity<>(buildOptionalHeaders(accessToken)), Map.class);
+            Map<String, Object> body = response.getBody();
+            if (body == null) return Optional.empty();
+            String sha = body.get("sha") != null ? String.valueOf(body.get("sha")) : null;
+            String message = null;
+            if (body.get("commit") instanceof Map<?, ?> commitMap && commitMap.get("message") != null) {
+                String fullMsg = String.valueOf(commitMap.get("message"));
+                int nl = fullMsg.indexOf('\n');
+                message = nl > 0 ? fullMsg.substring(0, nl) : fullMsg;
+            }
+            if (sha != null) {
+                return Optional.of(new CommitSummary(sha, message));
+            }
+        } catch (Exception ex) {
+            log.debug("Could not fetch latest commit for {}/{}@{}: {}", owner, repo, branch, ex.getMessage());
+        }
+        return Optional.empty();
+    }
+
+    @SuppressWarnings("unchecked")
+    public List<String> getRepositoryRootFiles(String accessToken, String owner, String repo, String branch) {
+        if (owner == null || owner.isBlank() || repo == null || repo.isBlank()) {
+            return Collections.emptyList();
+        }
+
+        UriComponentsBuilder builder = UriComponentsBuilder.fromHttpUrl(apiUrl + "/repos/" + owner + "/" + repo + "/contents/");
+        if (branch != null && !branch.isBlank()) {
+            builder.queryParam("ref", branch.trim());
+        }
+        HttpEntity<Void> requestEntity = new HttpEntity<>(buildOptionalHeaders(accessToken));
+
+        try {
+            ResponseEntity<List> response = restTemplate.exchange(builder.toUriString(), HttpMethod.GET, requestEntity, List.class);
+            List<Map<String, Object>> body = response.getBody();
+            if (body == null) {
+                return Collections.emptyList();
+            }
+            return body.stream()
+                    .map(item -> item.get("name"))
+                    .filter(name -> name instanceof String && !((String) name).isBlank())
+                    .map(String.class::cast)
+                    .toList();
+        } catch (HttpStatusCodeException ex) {
+            log.warn("Failed to inspect root files for {}/{}: HTTP {}", owner, repo, ex.getStatusCode().value());
+            return Collections.emptyList();
+        } catch (RestClientException ex) {
+            log.warn("Network error inspecting root files for {}/{}: {}", owner, repo, ex.getMessage());
+            return Collections.emptyList();
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    public Optional<String> getRepositoryFileContent(String accessToken, String owner, String repo, String path, String branch) {
+        if (owner == null || owner.isBlank() || repo == null || repo.isBlank() || path == null || path.isBlank()) {
+            return Optional.empty();
+        }
+
+        UriComponentsBuilder builder = UriComponentsBuilder.fromHttpUrl(apiUrl + "/repos/" + owner + "/" + repo + "/contents/" + path);
+        if (branch != null && !branch.isBlank()) {
+            builder.queryParam("ref", branch.trim());
+        }
+        HttpEntity<Void> requestEntity = new HttpEntity<>(buildOptionalHeaders(accessToken));
+
+        try {
+            ResponseEntity<Map> response = restTemplate.exchange(builder.toUriString(), HttpMethod.GET, requestEntity, Map.class);
+            Map<String, Object> body = response.getBody();
+            if (body == null || !(body.get("content") instanceof String encoded)) {
+                return Optional.empty();
+            }
+            String cleanBase64 = encoded.replaceAll("\\s+", "");
+            byte[] decoded = java.util.Base64.getDecoder().decode(cleanBase64);
+            return Optional.of(new String(decoded, java.nio.charset.StandardCharsets.UTF_8));
+        } catch (Exception ex) {
+            log.debug("Could not fetch file {}/{}/{} on branch {}: {}", owner, repo, path, branch, ex.getMessage());
+            return Optional.empty();
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    public Optional<Long> registerRepositoryWebhook(String accessToken, String owner, String repo, String webhookUrl, String secret) {
+        validateAccessToken(accessToken);
+        if (owner == null || owner.isBlank() || repo == null || repo.isBlank() || webhookUrl == null || webhookUrl.isBlank()) {
+            return Optional.empty();
+        }
+        String uri = apiUrl + "/repos/" + owner + "/" + repo + "/hooks";
+        HttpHeaders headers = buildHeaders(accessToken);
+        headers.setContentType(MediaType.APPLICATION_JSON);
+
+        Map<String, Object> config = new java.util.HashMap<>();
+        config.put("url", webhookUrl);
+        config.put("content_type", "json");
+        config.put("insecure_ssl", "0");
+        if (secret != null && !secret.isBlank()) {
+            config.put("secret", secret);
+        }
+
+        Map<String, Object> payload = Map.of(
+                "name", "web",
+                "active", true,
+                "events", List.of("push", "pull_request"),
+                "config", config
+        );
+
+        try {
+            ResponseEntity<Map> response = restTemplate.postForEntity(uri, new HttpEntity<>(payload, headers), Map.class);
+            Map<String, Object> body = response.getBody();
+            if (body != null && body.get("id") instanceof Number num) {
+                return Optional.of(num.longValue());
+            }
+            return Optional.empty();
+        } catch (Exception ex) {
+            log.warn("Could not register GitHub webhook for {}/{} (non-fatal if localhost or insufficient hook scope): {}", owner, repo, ex.getMessage());
+            return Optional.empty();
         }
     }
 
@@ -304,6 +595,16 @@ public class GithubApiClient {
         return headers;
     }
 
+    private HttpHeaders buildOptionalHeaders(String accessToken) {
+        HttpHeaders headers = new HttpHeaders();
+        if (accessToken != null && !accessToken.isBlank()) {
+            headers.setBearerAuth(accessToken);
+        }
+        headers.setAccept(List.of(MediaType.parseMediaType("application/vnd.github+json")));
+        headers.set("X-GitHub-Api-Version", "2022-11-28");
+        return headers;
+    }
+
     private void validateAccessToken(String accessToken) {
         if (accessToken == null || accessToken.isBlank()) {
             throw new BadCredentialsException("GitHub access token is missing or empty. Please reconnect your account.");
@@ -328,6 +629,18 @@ public class GithubApiClient {
 
         if (status == HttpStatus.NOT_FOUND) {
             throw new ResourceNotFoundException("Repository not found or inaccessible on GitHub.");
+        }
+
+        if (status == HttpStatus.CONFLICT) {
+            throw new IllegalStateException("GitHub repository is empty (no commits yet).");
+        }
+
+        if (status == HttpStatus.UNPROCESSABLE_ENTITY) {
+            throw new IllegalArgumentException("GitHub API rejected the request (422 Unprocessable Entity): " + ex.getStatusText());
+        }
+
+        if (ex.getStatusCode().is5xxServerError()) {
+            throw new IllegalArgumentException("GitHub API server error (" + ex.getStatusCode().value() + "). Please try again.");
         }
 
         throw new IllegalArgumentException("GitHub API error: " + ex.getStatusCode().value() + " " + ex.getStatusText());

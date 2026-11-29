@@ -29,9 +29,18 @@ public class GithubAppJwtService {
             @Value("${app.github.app.id:${GITHUB_APP_ID:}}") String appId,
             @Value("${app.github.app.private-key:${GITHUB_APP_PRIVATE_KEY:}}") String privateKeyPem) {
         this.appId = appId != null ? appId.trim() : "";
-        this.privateKey = (privateKeyPem != null && !privateKeyPem.isBlank())
-                ? parsePrivateKeyFromPem(privateKeyPem)
-                : null;
+        if (privateKeyPem != null && !privateKeyPem.isBlank() && isValidPemFormat(privateKeyPem)) {
+            this.privateKey = parsePrivateKeyFromPem(privateKeyPem);
+        } else {
+            if (privateKeyPem != null && !privateKeyPem.isBlank()) {
+                log.warn("GitHub App private key is not a valid PEM (appears to be unconfigured or placeholder). GitHub App authentication will remain unconfigured.");
+            }
+            this.privateKey = null;
+        }
+    }
+
+    private static boolean isValidPemFormat(String pem) {
+        return pem != null && pem.contains("PRIVATE KEY");
     }
 
     // Testing constructor for injecting App ID and PrivateKey directly

@@ -26,7 +26,7 @@ public class JenkinsConfiguration {
             "todo"
     );
 
-    private String url = "http://localhost:8081";
+    private String url = "http://localhost:8080";
     private String username;
     private String apiToken;
     private int connectTimeoutMs = 5000;
@@ -79,7 +79,7 @@ public class JenkinsConfiguration {
      */
     public String getCleanBaseUrl() {
         if (url == null || url.isBlank()) {
-            return "http://localhost:8081";
+            return "http://localhost:8080";
         }
         String clean = url.trim();
         while (clean.endsWith("/")) {

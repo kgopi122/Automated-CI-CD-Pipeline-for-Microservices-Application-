@@ -1,5 +1,6 @@
 package com.platform.cicd.github;
 
+import com.platform.cicd.pipeline.ProjectDetectionResponse;
 import com.platform.cicd.repository.Repository;
 import com.platform.cicd.security.CustomUserDetails;
 import jakarta.validation.Valid;
@@ -77,6 +78,23 @@ public class GithubRepositoryController {
         requireAuthenticatedPrincipal(principal);
         githubRepositoryService.unlinkRepository(principal.getId(), repoId);
         return ResponseEntity.noContent().build();
+    }
+
+    @GetMapping("/{githubRepoId}/branches")
+    public ResponseEntity<List<String>> getRepositoryBranches(
+            @PathVariable("githubRepoId") Long githubRepoId,
+            @AuthenticationPrincipal CustomUserDetails principal) {
+        requireAuthenticatedPrincipal(principal);
+        return ResponseEntity.ok(githubRepositoryService.getRepositoryBranches(principal.getId(), githubRepoId));
+    }
+
+    @GetMapping("/{githubRepoId}/detect-stack")
+    public ResponseEntity<ProjectDetectionResponse> detectProjectStack(
+            @PathVariable("githubRepoId") Long githubRepoId,
+            @RequestParam(value = "branch", required = false) String branch,
+            @AuthenticationPrincipal CustomUserDetails principal) {
+        requireAuthenticatedPrincipal(principal);
+        return ResponseEntity.ok(githubRepositoryService.detectProjectStack(principal.getId(), githubRepoId, branch));
     }
 
     private void requireAuthenticatedPrincipal(CustomUserDetails principal) {

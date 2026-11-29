@@ -1,5 +1,6 @@
 package com.platform.cicd.pipeline;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.platform.cicd.repository.Repository;
 import com.platform.cicd.user.User;
 import jakarta.persistence.Column;
@@ -38,7 +39,7 @@ import java.util.Objects;
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
-@ToString(exclude = {"repository", "user"})
+@ToString(exclude = {"repository", "user", "envVariablesEncrypted"})
 public class Pipeline {
 
     @Id
@@ -55,6 +56,72 @@ public class Pipeline {
 
     @Column(name = "name", length = 100, nullable = false)
     private String name;
+
+    @Column(name = "branch", length = 100, nullable = false)
+    @Builder.Default
+    private String branch = "main";
+
+    @Column(name = "detected_technology", length = 64)
+    private String detectedTechnology;
+
+    @Column(name = "install_command", length = 512)
+    private String installCommand;
+
+    @Column(name = "build_command", length = 512)
+    private String buildCommand;
+
+    @Column(name = "test_command", length = 512)
+    private String testCommand;
+
+    @Column(name = "dockerfile_path", length = 255, nullable = false)
+    @Builder.Default
+    private String dockerfilePath = "Dockerfile";
+
+    @Column(name = "docker_image_name", length = 255)
+    private String dockerImageName;
+
+    @Column(name = "docker_image_tag", length = 100)
+    @Builder.Default
+    private String dockerImageTag = "latest";
+
+    @JsonIgnore
+    @Column(name = "env_variables_encrypted", columnDefinition = "TEXT")
+    private String envVariablesEncrypted;
+
+    @Column(name = "auto_deploy_enabled", nullable = false)
+    @Builder.Default
+    private Boolean autoDeployEnabled = false;
+
+    @Column(name = "require_approval", nullable = false)
+    @Builder.Default
+    private Boolean requireApproval = true;
+
+    @Column(name = "jenkinsfile_path", length = 255)
+    private String jenkinsfilePath;
+
+    @Column(name = "jenkinsfile_source", length = 32)
+    private String jenkinsfileSource;
+
+    @Column(name = "jenkinsfile_content", columnDefinition = "MEDIUMTEXT")
+    private String jenkinsfileContent;
+
+    @Column(name = "dockerfile_source", length = 32)
+    private String dockerfileSource;
+
+    @Column(name = "dockerfile_content", columnDefinition = "MEDIUMTEXT")
+    private String dockerfileContent;
+
+    @Column(name = "docker_build_context", length = 255)
+    private String dockerBuildContext;
+
+    @Column(name = "compose_path", length = 255)
+    private String composePath;
+
+    @Column(name = "compose_source", length = 32)
+    private String composeSource;
+
+    @Column(name = "compose_content", columnDefinition = "MEDIUMTEXT")
+    private String composeContent;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "trigger_type", length = 32, nullable = false)

@@ -3,6 +3,7 @@ package com.platform.cicd.github;
 import com.platform.cicd.auth.ConnectedGithubAccount;
 import com.platform.cicd.auth.ConnectedGithubAccountRepository;
 import com.platform.cicd.auth.GithubAccountService;
+import com.platform.cicd.common.ResourceNotFoundException;
 import com.platform.cicd.repository.Repository;
 import com.platform.cicd.repository.RepositoryRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -55,6 +56,7 @@ class GithubAppServiceTest {
                 "app-client-id",
                 "test-cicd-app"
         );
+        lenient().when(appJwtService.isConfigured()).thenReturn(true);
     }
 
     @Test
@@ -286,5 +288,28 @@ class GithubAppServiceTest {
         assertEquals("test-cicd-app", info.getAppName());
         assertEquals("app-client-id", info.getClientId());
         assertEquals("https://github.com/apps/test-cicd-app/installations/new", info.getInstallationUrl());
+        assertTrue(info.getIsConfigured());
+    }
+
+    @Test
+    @DisplayName("Should return empty list when GitHub App is not configured")
+    void testGetUserInstallationsWhenAppNotConfigured() {
+        when(appJwtService.isConfigured()).thenReturn(false);
+
+        List<GithubAppInstallationDto> result = githubAppService.getUserInstallations(TRUSTED_USER_ID);
+
+        assertNotNull(result);
+        assertTrue(result.isEmpty());
+        verifyNoInteractions(githubApiClient);
+    }
+
+    @Test
+    @DisplayName("Should reject installation repository queries when App is not configured")
+    void testGetInstallationRepositoriesWhenAppNotConfigured() {
+        when(appJwtService.isConfigured()).thenReturn(false);
+
+        assertThrows(ResourceNotFoundException.class, () ->
+                githubAppService.getInstallationRepositories(TRUSTED_USER_ID, INSTALLATION_ID, 1, 30)
+        );
     }
 }

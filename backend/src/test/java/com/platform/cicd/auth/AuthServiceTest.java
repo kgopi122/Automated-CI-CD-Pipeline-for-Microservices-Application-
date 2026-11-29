@@ -104,6 +104,7 @@ class AuthServiceTest {
         User persistedUser = captor.getValue();
         assertEquals(UserRole.ROLE_USER, persistedUser.getRole());
         assertEquals(UserStatus.ACTIVE, persistedUser.getStatus());
+        assertEquals("$2a$10$hashedPasswordValue", persistedUser.getPasswordHash());
         verify(userDetailsService).registerCredential(eq(10L), eq("$2a$10$hashedPasswordValue"));
     }
 

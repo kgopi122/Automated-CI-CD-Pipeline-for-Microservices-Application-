@@ -48,6 +48,42 @@ public class BuildStageExecutionCoordinator {
             "FINALIZATION"
     );
 
+    /**
+     * Resolves the ordered list of CI/CD stages configured for a given pipeline.
+     * Only includes stages that are actually configured on the pipeline.
+     */
+    public static List<String> resolveConfiguredStageNames(com.platform.cicd.pipeline.Pipeline pipeline) {
+        if (pipeline == null || (pipeline.getDetectedTechnology() == null
+                && pipeline.getInstallCommand() == null
+                && pipeline.getBuildCommand() == null
+                && pipeline.getTestCommand() == null
+                && pipeline.getDockerImageName() == null)) {
+            return STANDARD_STAGES;
+        }
+        List<String> stages = new ArrayList<>();
+        stages.add("Source Checkout");
+        if (pipeline.getInstallCommand() != null && !pipeline.getInstallCommand().isBlank()) {
+            stages.add("Dependency Installation");
+        }
+        if (pipeline.getBuildCommand() != null && !pipeline.getBuildCommand().isBlank()) {
+            stages.add("Build");
+        }
+        if (pipeline.getTestCommand() != null && !pipeline.getTestCommand().isBlank()) {
+            stages.add("Automated Testing");
+        }
+        if (pipeline.getDockerImageName() != null && !pipeline.getDockerImageName().isBlank()) {
+            stages.add("Docker Build");
+            stages.add("Image Validation");
+        }
+        if (Boolean.TRUE.equals(pipeline.getRequireApproval())) {
+            stages.add("Deployment Approval");
+        }
+        if (Boolean.TRUE.equals(pipeline.getAutoDeployEnabled())) {
+            stages.add("Deployment");
+        }
+        return stages;
+    }
+
     private final BuildStageRepository buildStageRepository;
     private final BuildRepository buildRepository;
     private final ApplicationEventPublisher eventPublisher;

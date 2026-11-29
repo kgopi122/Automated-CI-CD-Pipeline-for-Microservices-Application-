@@ -56,6 +56,16 @@ public class DockerProperties {
      */
     private long responseTimeoutMs = 30000;
 
+    /**
+     * Optional Docker-in-Docker (DinD) daemon endpoint used by Jenkins when Jenkins
+     * builds images in a separate Docker daemon from the local deployment daemon.
+     */
+    private String jenkinsHost;
+
+    private boolean jenkinsTlsVerify = false;
+
+    private String jenkinsCertPath;
+
     public Duration getConnectTimeout() {
         return Duration.ofMillis(connectTimeoutMs > 0 ? connectTimeoutMs : 5000);
     }

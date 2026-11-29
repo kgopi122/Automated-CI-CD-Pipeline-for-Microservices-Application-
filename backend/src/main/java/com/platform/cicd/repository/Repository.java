@@ -1,5 +1,6 @@
 package com.platform.cicd.repository;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.platform.cicd.user.User;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
@@ -45,6 +46,7 @@ public class Repository {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @JsonIgnore
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "user_id", referencedColumnName = "id", nullable = false)
     private User user;
@@ -75,6 +77,7 @@ public class Repository {
     @Column(name = "webhook_id")
     private Long webhookId;
 
+    @JsonIgnore
     @Column(name = "webhook_secret_encrypted", length = 512)
     private String webhookSecretEncrypted;
 
@@ -90,6 +93,7 @@ public class Repository {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
+    @JsonIgnore
     @OneToOne(mappedBy = "repository", cascade = CascadeType.ALL, fetch = FetchType.LAZY, orphanRemoval = true)
     private RepositoryConfiguration configuration;
 

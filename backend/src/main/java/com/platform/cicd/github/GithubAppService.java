@@ -63,6 +63,10 @@ public class GithubAppService {
         this.appName = appName != null ? appName.trim() : "cicd-platform";
     }
 
+    public boolean isConfigured() {
+        return appJwtService != null && appJwtService.isConfigured();
+    }
+
     public String getInstallationAccessToken(Long installationId) {
         if (installationId == null) {
             throw new IllegalArgumentException("Installation ID must not be null");
@@ -104,6 +108,11 @@ public class GithubAppService {
     }
 
     public List<GithubAppInstallationDto> getUserInstallations(Long trustedUserId) {
+        if (!isConfigured()) {
+            log.info("GitHub App is not configured. Returning empty installations for user ID: {}", trustedUserId);
+            return Collections.emptyList();
+        }
+
         ConnectedGithubAccount connectedAccount = githubAccountRepository.findByUserId(trustedUserId)
                 .orElseThrow(() -> new ResourceNotFoundException("No GitHub account connected for user ID: " + trustedUserId));
 
@@ -208,6 +217,9 @@ public class GithubAppService {
             Long installationId,
             int page,
             int perPage) {
+        if (!isConfigured()) {
+            throw new ResourceNotFoundException("GitHub App is not configured. Please configure GitHub App credentials or use OAuth.");
+        }
         verifyUserInstallationAccess(trustedUserId, installationId);
 
         String installationToken = getInstallationAccessToken(installationId);
@@ -233,6 +245,7 @@ public class GithubAppService {
                 .appName(appName)
                 .clientId(clientId)
                 .installationUrl(installationUrl)
+                .isConfigured(isConfigured())
                 .build();
     }
 

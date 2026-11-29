@@ -62,16 +62,30 @@ public class EncryptionService {
             throw new IllegalArgumentException("Encryption key cannot be null or empty");
         }
 
-        byte[] keyBytes;
-        // Check if the key is Base64 encoded or raw string
-        try {
-            byte[] decoded = Base64.getDecoder().decode(keyString.trim());
-            if (decoded.length == EXPECTED_KEY_LENGTH_BYTES) {
-                keyBytes = decoded;
-            } else {
-                keyBytes = keyString.getBytes(StandardCharsets.UTF_8);
+        byte[] keyBytes = null;
+        String trimmed = keyString.trim();
+
+        // 1. Check if the key is 64 hex characters (32 bytes = 256 bits)
+        if (trimmed.length() == 64 && trimmed.matches("^[0-9a-fA-F]{64}$")) {
+            try {
+                keyBytes = java.util.HexFormat.of().parseHex(trimmed);
+            } catch (IllegalArgumentException ignored) {
             }
-        } catch (IllegalArgumentException e) {
+        }
+
+        // 2. Check if the key is Base64 encoded (32 bytes = 256 bits)
+        if (keyBytes == null) {
+            try {
+                byte[] decoded = Base64.getDecoder().decode(trimmed);
+                if (decoded.length == EXPECTED_KEY_LENGTH_BYTES) {
+                    keyBytes = decoded;
+                }
+            } catch (IllegalArgumentException ignored) {
+            }
+        }
+
+        // 3. Fall back to raw UTF-8 bytes
+        if (keyBytes == null) {
             keyBytes = keyString.getBytes(StandardCharsets.UTF_8);
         }
 

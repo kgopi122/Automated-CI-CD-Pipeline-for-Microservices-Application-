@@ -15,6 +15,7 @@ import {
   RefreshCw,
   Layers,
   Radio,
+  Rocket,
 } from 'lucide-react';
 import {
   buildService,
@@ -23,6 +24,7 @@ import {
 import { useBuildEventStream } from '../hooks/useBuildEventStream.js';
 import StageProgressViewer from '../components/builds/StageProgressViewer.jsx';
 import BuildLogViewer from '../components/builds/BuildLogViewer.jsx';
+import DeployModal from '../components/deployments/DeployModal.jsx';
 
 export default function BuildDetailPage() {
   const { buildId } = useParams();
@@ -39,6 +41,7 @@ export default function BuildDetailPage() {
   const [cancelModalOpen, setCancelModalOpen] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [cancelError, setCancelError] = useState(null);
+  const [deployModalOpen, setDeployModalOpen] = useState(false);
 
   // Fetch full build details and stages via REST
   const loadBuildData = useCallback(async (isInitial = false) => {
@@ -481,6 +484,29 @@ export default function BuildDetailPage() {
             <div style={{ fontSize: '0.75rem', color: '#94a3b8' }}>
               Started: {build.startedAt ? new Date(build.startedAt).toLocaleTimeString() : 'Pending'}
             </div>
+            {build.status === BUILD_STATUSES.SUCCESS && (
+              <button
+                type="button"
+                onClick={() => setDeployModalOpen(true)}
+                style={{
+                  marginTop: '10px',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  padding: '8px 14px',
+                  borderRadius: '8px',
+                  border: 'none',
+                  backgroundColor: '#2563eb',
+                  color: '#ffffff',
+                  fontWeight: 600,
+                  fontSize: '0.85rem',
+                  cursor: 'pointer',
+                }}
+              >
+                <Rocket size={15} />
+                Deploy to Local Docker
+              </button>
+            )}
           </div>
         </div>
 
@@ -691,6 +717,13 @@ export default function BuildDetailPage() {
           </div>
         </div>
       )}
+
+      <DeployModal
+        buildId={build?.id}
+        isOpen={deployModalOpen}
+        onClose={() => setDeployModalOpen(false)}
+        onDeployed={() => navigate('/deployments')}
+      />
     </div>
   );
 }

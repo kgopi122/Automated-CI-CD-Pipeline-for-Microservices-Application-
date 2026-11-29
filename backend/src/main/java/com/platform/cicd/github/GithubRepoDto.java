@@ -44,6 +44,12 @@ public class GithubRepoDto {
 
     private String language;
 
+    @JsonProperty("updated_at")
+    private String updatedAt;
+
+    @JsonProperty("pushed_at")
+    private String pushedAt;
+
     private Boolean isLinked;
 
     public String getOwnerName() {

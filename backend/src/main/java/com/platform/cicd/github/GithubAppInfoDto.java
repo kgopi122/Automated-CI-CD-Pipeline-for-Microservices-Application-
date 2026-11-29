@@ -15,5 +15,6 @@ public class GithubAppInfoDto {
     private String appName;
     private String clientId;
     private String installationUrl;
+    private Boolean isConfigured;
 }
 

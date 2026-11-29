@@ -6,6 +6,9 @@ import com.platform.cicd.build.BuildStatus;
 import com.platform.cicd.common.ResourceConflictException;
 import com.platform.cicd.common.ResourceNotFoundException;
 import com.platform.cicd.docker.resource.BuildAdmissionGate;
+import com.platform.cicd.github.GithubRepositoryService;
+import com.platform.cicd.pipeline.Pipeline;
+import com.platform.cicd.pipeline.PipelineRepository;
 import com.platform.cicd.repository.Repository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -35,13 +38,51 @@ public class JenkinsService {
     @Autowired(required = false)
     private BuildAdmissionGate admissionGate;
 
+    @Autowired(required = false)
+    private PipelineRepository pipelineRepository;
+
+    @Autowired(required = false)
+    private JenkinsConfiguration jenkinsConfiguration;
+
+    @Autowired(required = false)
+    @org.springframework.context.annotation.Lazy
+    private GithubRepositoryService githubRepositoryService;
+
     public void setAdmissionGate(BuildAdmissionGate admissionGate) {
         this.admissionGate = admissionGate;
+    }
+
+    public void setPipelineRepository(PipelineRepository pipelineRepository) {
+        this.pipelineRepository = pipelineRepository;
+    }
+
+    public void setJenkinsConfiguration(JenkinsConfiguration jenkinsConfiguration) {
+        this.jenkinsConfiguration = jenkinsConfiguration;
+    }
+
+    public void setGithubRepositoryService(GithubRepositoryService githubRepositoryService) {
+        this.githubRepositoryService = githubRepositoryService;
     }
 
     /**
      * Verifies connectivity to the configured Jenkins controller.
      */
+    public JenkinsNodeInfo getExecutionEnvironment() {
+        return jenkinsApiClient.detectExecutionEnvironment();
+    }
+
+    private boolean containsLinuxShellStep(String script) {
+        if (script == null) return false;
+        for (String line : script.split("\\r?\\n")) {
+            String trimmed = line.trim();
+            if (trimmed.startsWith("//") || trimmed.startsWith("/*")) continue;
+            if (trimmed.matches(".*\\bsh\\s*(['\"(]).*")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public boolean isConnected() {
         return jenkinsApiClient.checkHealth();
     }
@@ -297,14 +338,12 @@ public class JenkinsService {
 
         // 2. Resolve configured Jenkins job
         String jobName = resolveJobNameForRepository(trustedUserId, repositoryId);
+        Pipeline pipeline = resolvePipelineForBuild(build, trustedUserId, repositoryId);
 
-        // 3. Pre-check: Verify the job exists on the Jenkins controller (network call with NO DB transaction held)
+        // 3. Ensure the Jenkins job exists and is configured for this repository/pipeline
         try {
-            if (!jenkinsApiClient.jobExists(jobName)) {
-                jenkinsBuildStateManager.recordTriggerFailure(buildId, "Configured Jenkins job not found on controller: " + jobName);
-                throw new ResourceNotFoundException("Configured Jenkins job not found on controller: " + jobName);
-            }
-        } catch (ResourceNotFoundException e) {
+            ensurePipelineJobProvisioned(trustedUserId, pipeline, repository, jobName);
+        } catch (Exception e) {
             jenkinsBuildStateManager.recordTriggerFailure(buildId, e.getMessage());
             throw e;
         }
@@ -635,6 +674,172 @@ public class JenkinsService {
         }
 
         return build;
+    }
+
+    /**
+     * Provisions or updates the Jenkins job for a newly created or updated pipeline.
+     */
+    public String provisionPipelineJob(Long trustedUserId, Pipeline pipeline) {
+        if (pipeline == null || pipeline.getRepository() == null) {
+            throw new IllegalArgumentException("Pipeline and repository must not be null");
+        }
+        Repository repository = pipeline.getRepository();
+        String jobName = resolveJobNameForRepository(trustedUserId, repository.getId());
+        ensurePipelineJobProvisioned(trustedUserId, pipeline, repository, jobName);
+        return jobName;
+    }
+
+    /**
+     * Ensures the target Jenkins job exists on the configured controller and matches the repository/pipeline.
+     * Creates the job if missing, or verifies ownership and updates configuration if it already exists.
+     */
+    public void ensurePipelineJobProvisioned(Long trustedUserId, Pipeline pipeline, Repository repository, String jobName) {
+        validateJobName(jobName);
+        if (repository == null) {
+            throw new IllegalArgumentException("Repository must not be null when provisioning Jenkins job");
+        }
+
+        String gitUrl = repository.getCloneUrl();
+        if (gitUrl == null || gitUrl.isBlank()) {
+            gitUrl = "https://github.com/" + repository.getFullName() + ".git";
+        }
+        String branch = (pipeline != null && pipeline.getBranch() != null && !pipeline.getBranch().isBlank())
+                ? pipeline.getBranch().trim()
+                : (repository.getDefaultBranch() != null && !repository.getDefaultBranch().isBlank() ? repository.getDefaultBranch().trim() : "");
+
+        if (branch.isBlank()) {
+            throw new IllegalArgumentException("No branch selected for repository '" + repository.getFullName() + "'. Select a valid GitHub branch before triggering Jenkins.");
+        }
+
+        if (githubRepositoryService != null && repository.getGithubRepoId() != null) {
+            List<String> liveBranches;
+            try {
+                liveBranches = githubRepositoryService.getRepositoryBranches(trustedUserId, repository.getGithubRepoId());
+            } catch (org.springframework.security.authentication.BadCredentialsException bce) {
+                log.warn("Branch validation failed for repo=[{}] due to GitHub authentication error: {}", repository.getFullName(), bce.getMessage());
+                throw bce;
+            } catch (Exception ex) {
+                log.warn("Branch validation failed for repo=[{}] due to GitHub API error: {}", repository.getFullName(), ex.getMessage());
+                throw new IllegalArgumentException(
+                        "GitHub API unavailable while verifying branch '" + branch + "' for '" + repository.getFullName() + "': " + ex.getMessage(), ex);
+            }
+            if (liveBranches != null) {
+                if (liveBranches.isEmpty()) {
+                    log.warn("Branch validation failed for repo=[{}]: repository is empty (0 branches)", repository.getFullName());
+                    throw new IllegalArgumentException(
+                            "Repository '" + repository.getFullName() + "' is empty (no branches or commits on GitHub). Push a branch before triggering Jenkins.");
+                }
+                if (!liveBranches.contains(branch)) {
+                    log.warn("Branch validation failed for repo=[{}]: selectedBranch=[{}] not in availableBranches={}",
+                            repository.getFullName(), branch, liveBranches);
+                    throw new IllegalArgumentException(
+                            "Selected branch '" + branch + "' does not exist in repository '" + repository.getFullName()
+                                    + "'. Available branches: " + String.join(", ", liveBranches) + ". Please select a valid branch.");
+                }
+                log.info("Branch validation PASSED for repo=[{}]: selectedBranch=[{}], availableBranches={}",
+                        repository.getFullName(), branch, liveBranches);
+            }
+        }
+
+        log.info("Provisioning/configuring Jenkins job=[{}] for repo=[{}] with branch=[{}]", jobName, repository.getFullName(), branch);
+
+        JenkinsNodeInfo nodeInfo = jenkinsApiClient.detectExecutionEnvironment();
+        JenkinsExecutionEnvironment detectedEnv = (nodeInfo != null && nodeInfo.getEnvironment() != null)
+                ? nodeInfo.getEnvironment()
+                : JenkinsExecutionEnvironment.LINUX;
+
+        if (pipeline != null && pipeline.getJenkinsfileContent() != null && !pipeline.getJenkinsfileContent().isBlank()) {
+            if (detectedEnv == JenkinsExecutionEnvironment.WINDOWS
+                    && containsLinuxShellStep(pipeline.getJenkinsfileContent())) {
+                throw new IllegalStateException(
+                        "Jenkinsfile contains Linux `sh` step(s), which cannot execute on Windows Jenkins agent '"
+                                + (nodeInfo.getNodeName() != null ? nodeInfo.getNodeName() : "Windows")
+                                + "'. Regenerate the Jenkinsfile for Windows (`bat` or `powershell`) before running."
+                );
+            }
+        }
+
+        boolean exists = jenkinsApiClient.jobExists(jobName);
+
+        String jobXml = (pipeline != null)
+                ? JenkinsPipelineXmlGenerator.generateConfiguredPipelineXml(
+                        pipeline, gitUrl, detectedEnv, com.platform.cicd.pipeline.JenkinsCommandStrategy.WindowsShell.BAT)
+                : JenkinsPipelineXmlGenerator.generateScmPipelineXml(
+                        gitUrl,
+                        branch,
+                        "Jenkinsfile",
+                        "Automated CI/CD Pipeline for " + repository.getFullName()
+                );
+
+        if (!exists) {
+            jenkinsApiClient.createJob(jobName, jobXml);
+            persistJenkinsJobMappingIfAbsent(repository, jobName);
+            log.info("Provisioned missing Jenkins pipeline job '{}' for repository [{}]", jobName, repository.getFullName());
+            return;
+        }
+
+        String existingXml = jenkinsApiClient.getJobConfigXml(jobName);
+        if (existingXml != null && !existingXml.isBlank()) {
+            verifyJobBelongsToRepository(jobName, existingXml, repository, gitUrl);
+            if (pipeline != null) {
+                jenkinsApiClient.updateJob(jobName, jobXml);
+                log.info("Verified and updated existing Jenkins pipeline job '{}' for repository [{}]", jobName, repository.getFullName());
+            }
+        }
+        persistJenkinsJobMappingIfAbsent(repository, jobName);
+    }
+
+    private void verifyJobBelongsToRepository(String jobName, String existingXml, Repository repository, String gitUrl) {
+        String lowerXml = existingXml.toLowerCase();
+        String fullName = repository.getFullName() != null ? repository.getFullName().toLowerCase() : "";
+        String cleanGitUrl = gitUrl.toLowerCase().replace(".git", "");
+        boolean matchesRepo = (!fullName.isBlank() && lowerXml.contains(fullName))
+                || (!cleanGitUrl.isBlank() && lowerXml.contains(cleanGitUrl));
+        boolean isInlinePlatformJob = lowerXml.contains(JenkinsPipelineXmlGenerator.CORRELATION_PARAM_NAME.toLowerCase())
+                && !lowerXml.contains("<hudson.plugins.git.UserRemoteConfig>");
+
+        if (!matchesRepo && !isInlinePlatformJob) {
+            throw new ResourceConflictException(
+                    "Jenkins job '" + jobName + "' already exists on controller for a different repository and will not be overwritten."
+            );
+        }
+    }
+
+    private void persistJenkinsJobMappingIfAbsent(Repository repository, String jobName) {
+        try {
+            if (jenkinsJobRepository.findByRepositoryIdAndJobType(repository.getId(), "DEFAULT").isEmpty()
+                    && jenkinsJobRepository.findByRepositoryIdAndJobType(repository.getId(), "PIPELINE").isEmpty()
+                    && !jenkinsJobRepository.existsByJobName(jobName)) {
+                String baseUrl = jenkinsConfiguration != null ? jenkinsConfiguration.getCleanBaseUrl() : "http://localhost:8080";
+                String jobUrl = baseUrl + "/job/" + jobName;
+                jenkinsJobRepository.save(JenkinsJob.builder()
+                        .repository(repository)
+                        .jobType("DEFAULT")
+                        .jobName(jobName)
+                        .jobUrl(jobUrl)
+                        .jenkinsfileStrategy("DYNAMIC")
+                        .build());
+            }
+        } catch (Exception e) {
+            log.debug("Non-fatal error persisting JenkinsJob mapping for '{}': {}", jobName, e.getMessage());
+        }
+    }
+
+    private Pipeline resolvePipelineForBuild(Build build, Long trustedUserId, Long repositoryId) {
+        try {
+            if (build.getPipeline() != null && build.getPipeline().getId() != null) {
+                return build.getPipeline();
+            }
+        } catch (Exception ignored) {
+            // Lazy proxy outside transaction
+        }
+        if (pipelineRepository != null) {
+            List<Pipeline> pipelines = pipelineRepository.findByRepositoryIdAndUserId(repositoryId, trustedUserId);
+            if (!pipelines.isEmpty()) {
+                return pipelines.get(pipelines.size() - 1);
+            }
+        }
+        return null;
     }
 
     /**

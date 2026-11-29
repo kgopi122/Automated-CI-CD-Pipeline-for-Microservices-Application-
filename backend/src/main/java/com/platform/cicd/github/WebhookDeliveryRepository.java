@@ -30,7 +30,7 @@ public interface WebhookDeliveryRepository extends JpaRepository<WebhookDelivery
     List<WebhookDelivery> findInconsistentRetryDeliveries(@Param("status") WebhookProcessingStatus status);
 
     @Modifying
-    @Query("UPDATE WebhookDelivery d SET d.processingStatus = com.platform.cicd.github.WebhookProcessingStatus.PROCESSING, " +
+    @Query("UPDATE WebhookDelivery d SET d.processingStatus = :newStatus, " +
            "d.attemptCount = d.attemptCount + 1, d.lastAttemptedAt = :now, " +
            "d.processingStartedAt = :now, d.nextRetryAt = NULL " +
            "WHERE d.id = :id AND d.processingStatus = :expectedStatus " +

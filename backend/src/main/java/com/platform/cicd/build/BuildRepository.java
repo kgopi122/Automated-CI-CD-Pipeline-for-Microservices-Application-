@@ -2,6 +2,7 @@ package com.platform.cicd.build;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -18,6 +19,7 @@ public interface BuildRepository extends JpaRepository<Build, Long> {
 
     List<Build> findByPipelineIdAndUserIdOrderByBuildNumberDesc(Long pipelineId, Long userId);
 
+    @EntityGraph(attributePaths = {"pipeline", "repository", "user"})
     @Query("SELECT b FROM Build b WHERE b.user.id = :userId " +
            "AND (:repositoryId IS NULL OR b.repository.id = :repositoryId) " +
            "AND (:pipelineId IS NULL OR b.pipeline.id = :pipelineId) " +
@@ -31,6 +33,7 @@ public interface BuildRepository extends JpaRepository<Build, Long> {
             Pageable pageable
     );
 
+    @EntityGraph(attributePaths = {"pipeline", "repository", "user"})
     @Query("SELECT b FROM Build b WHERE b.user.id = :userId AND b.repository.id = :repositoryId ORDER BY b.createdAt DESC")
     Page<Build> findByUserIdAndRepositoryId(
             @Param("userId") Long userId,
@@ -38,6 +41,7 @@ public interface BuildRepository extends JpaRepository<Build, Long> {
             Pageable pageable
     );
 
+    @EntityGraph(attributePaths = {"pipeline", "repository", "user"})
     @Query("SELECT b FROM Build b WHERE b.user.id = :userId AND b.pipeline.id = :pipelineId ORDER BY b.createdAt DESC")
     Page<Build> findByUserIdAndPipelineId(
             @Param("userId") Long userId,
@@ -45,6 +49,7 @@ public interface BuildRepository extends JpaRepository<Build, Long> {
             Pageable pageable
     );
 
+    @EntityGraph(attributePaths = {"pipeline", "repository", "user"})
     Optional<Build> findByIdAndUserId(Long id, Long userId);
 
     Optional<Build> findByIdAndUserIdAndRepositoryId(Long id, Long userId, Long repositoryId);

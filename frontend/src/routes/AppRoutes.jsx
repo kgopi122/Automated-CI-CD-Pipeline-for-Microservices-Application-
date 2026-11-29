@@ -1,7 +1,4 @@
 import { Routes, Route, Navigate } from 'react-router-dom';
-import {
-  Settings,
-} from 'lucide-react';
 import AppLayout from '../layouts/AppLayout.jsx';
 import HomePage from '../pages/HomePage.jsx';
 import LoginPage from '../pages/LoginPage.jsx';
@@ -12,7 +9,7 @@ import PipelinesPage from '../pages/PipelinesPage.jsx';
 import BuildsPage from '../pages/BuildsPage.jsx';
 import BuildDetailPage from '../pages/BuildDetailPage.jsx';
 import DeploymentsPage from '../pages/DeploymentsPage.jsx';
-import PlaceholderPage from '../pages/PlaceholderPage.jsx';
+import SettingsPage from '../pages/SettingsPage.jsx';
 import NotFoundPage from '../pages/NotFoundPage.jsx';
 import ProtectedRoute from '../components/common/ProtectedRoute.jsx';
 
@@ -49,16 +46,7 @@ export default function AppRoutes() {
         <Route path="builds" element={<BuildsPage />} />
         <Route path="builds/:buildId" element={<BuildDetailPage />} />
         <Route path="deployments" element={<DeploymentsPage />} />
-        <Route
-          path="settings"
-          element={
-            <PlaceholderPage
-              title="Settings"
-              description="Manage user credentials, security keys, and account configuration."
-              icon={Settings}
-            />
-          }
-        />
+        <Route path="settings" element={<SettingsPage />} />
         {/* Authenticated Not Found */}
         <Route path="*" element={<NotFoundPage />} />
       </Route>

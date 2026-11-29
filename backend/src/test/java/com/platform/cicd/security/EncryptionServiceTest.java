@@ -124,6 +124,33 @@ class EncryptionServiceTest {
     }
 
     @Test
+    @DisplayName("Should support 64-character hex key (256 bits)")
+    void testHexKeySupport() {
+        String hexKey = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        EncryptionService service = new EncryptionService(hexKey, 1);
+        service.validateConfiguration();
+
+        String plaintext = "secret-token-encrypted-with-hex-key";
+        String ciphertext = service.encrypt(plaintext);
+        assertNotNull(ciphertext);
+        assertEquals(plaintext, service.decrypt(ciphertext));
+    }
+
+    @Test
+    @DisplayName("Should support 44-character Base64 key (256 bits)")
+    void testBase64KeySupport() {
+        // Base64 encoding of 32 bytes (256 bits)
+        String base64Key = Base64.getEncoder().encodeToString("0123456789abcdef0123456789abcdef".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        EncryptionService service = new EncryptionService(base64Key, 1);
+        service.validateConfiguration();
+
+        String plaintext = "secret-token-encrypted-with-base64-key";
+        String ciphertext = service.encrypt(plaintext);
+        assertNotNull(ciphertext);
+        assertEquals(plaintext, service.decrypt(ciphertext));
+    }
+
+    @Test
     @DisplayName("Should support key rotation across versions (v1 -> v2)")
     void testKeyRotationSupport() {
         // Encrypt with v1

@@ -450,9 +450,11 @@ public class GithubWebhookService {
                 }
             }
 
+            final String targetBranch = branch;
             List<Pipeline> pipelines = pipelineRepository.findByRepositoryIdAndUserId(repository.getId(), repository.getUser().getId());
             List<Pipeline> pushPipelines = pipelines.stream()
                     .filter(p -> p.getTriggerType() == PipelineTriggerType.PUSH)
+                    .filter(p -> p.getBranch() == null || p.getBranch().isBlank() || p.getBranch().equals(targetBranch))
                     .toList();
 
             if (pushPipelines.isEmpty()) {

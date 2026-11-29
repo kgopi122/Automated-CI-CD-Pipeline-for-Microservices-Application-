@@ -185,13 +185,16 @@ describe('Phase 12.8.2: Deployment Interface Placeholder & Preview Environments 
   });
 
   describe('Network & Operational Invariants', () => {
-    it('initiates zero deployment API calls (no deploymentService.js exists)', () => {
+    it('provides deploymentService.js with explicit approval and rejection methods', () => {
       const deploymentServicePath = path.resolve(__dirname, '../services/deploymentService.js');
       assert.equal(
         fs.existsSync(deploymentServicePath),
-        false,
-        'deploymentService.js must NOT exist in this phase'
+        true,
+        'deploymentService.js must exist for deployment approval & status tracking'
       );
+      const serviceSource = fs.readFileSync(deploymentServicePath, 'utf-8');
+      assert.ok(serviceSource.includes('approveDeployment'), 'Must expose approveDeployment');
+      assert.ok(serviceSource.includes('rejectDeployment'), 'Must expose rejectDeployment');
     });
 
     it('ensures DeploymentsPage makes zero network requests', () => {

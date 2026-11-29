@@ -114,6 +114,13 @@ public class BuildService {
         pipelineRepository.save(pipeline);
 
         Build saved = buildRepository.save(build);
+        if (saved.getPipeline() != null) {
+            saved.getPipeline().getName();
+        }
+        if (saved.getRepository() != null) {
+            saved.getRepository().getOwnerName();
+            saved.getRepository().getRepoName();
+        }
         publishStatusEventSafely(trustedUserId, saved.getId(), BuildStatus.PENDING, null);
         return saved;
     }

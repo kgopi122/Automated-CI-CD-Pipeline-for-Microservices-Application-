@@ -17,5 +17,7 @@ public class GithubRepoPageResponse {
     private int perPage;
     private int totalReturned;
     private List<GithubRepoDto> repositories;
+    private Boolean oauthTokenExpired;
+    private String warning;
 }
 

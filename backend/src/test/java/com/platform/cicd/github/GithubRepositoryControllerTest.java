@@ -162,12 +162,15 @@ class GithubRepositoryControllerTest {
     }
 
     @Test
-    @DisplayName("GET /api/github/repositories/linked should return 200 with list of linked repositories")
+    @DisplayName("GET /api/github/repositories/linked should return 200 with list of linked repositories without lazy/secret fields")
     void testGetLinkedRepositories() throws Exception {
+        User user = User.builder().id(1L).username("user1").email("user1@example.com").build();
         Repository repository = Repository.builder()
                 .id(15L)
+                .user(user)
                 .githubRepoId(700L)
                 .fullName("user/my-repo")
+                .webhookSecretEncrypted("encrypted-secret")
                 .build();
 
         when(githubRepositoryService.getLinkedRepositories(1L)).thenReturn(List.of(repository));
@@ -175,7 +178,10 @@ class GithubRepositoryControllerTest {
         mockMvc.perform(get("/api/github/repositories/linked"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].id").value(15))
-                .andExpect(jsonPath("$[0].fullName").value("user/my-repo"));
+                .andExpect(jsonPath("$[0].fullName").value("user/my-repo"))
+                .andExpect(jsonPath("$[0].user").doesNotExist())
+                .andExpect(jsonPath("$[0].configuration").doesNotExist())
+                .andExpect(jsonPath("$[0].webhookSecretEncrypted").doesNotExist());
     }
 
     @Test

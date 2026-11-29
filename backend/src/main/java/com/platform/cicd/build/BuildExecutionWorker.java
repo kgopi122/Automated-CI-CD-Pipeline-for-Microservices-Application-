@@ -1,10 +1,13 @@
 package com.platform.cicd.build;
 
+import com.platform.cicd.build.log.BuildLogChunk;
+import com.platform.cicd.build.log.BuildLogCollector;
 import com.platform.cicd.build.orchestration.BuildEngineType;
 import com.platform.cicd.build.orchestration.BuildExecutionResult;
 import com.platform.cicd.build.orchestration.BuildOrchestrationEngine;
 import com.platform.cicd.common.ResourceConflictException;
 import com.platform.cicd.common.ResourceNotFoundException;
+import com.platform.cicd.deployment.BuildDockerImageExtractor;
 import com.platform.cicd.docker.resource.BuildAdmissionGate;
 import com.platform.cicd.docker.resource.BuildConcurrencyLimiter;
 import com.platform.cicd.jenkins.JenkinsApiClient;
@@ -367,6 +370,7 @@ public class BuildExecutionWorker {
 
                             BuildExecutionResult terminalResult;
                             if (targetStatus == BuildStatus.SUCCESS) {
+                                String resolvedImageTag = resolveCompletedImageTag(build);
                                 terminalResult = BuildExecutionResult.builder()
                                         .buildId(build.getId())
                                         .finalStatus(BuildStatus.SUCCESS)
@@ -374,7 +378,7 @@ public class BuildExecutionWorker {
                                         .startedAt(startedAt)
                                         .completedAt(completedAt)
                                         .duration(duration)
-                                        .imageTag(build.getImageTag())
+                                        .imageTag(resolvedImageTag)
                                         .build();
                             } else if (targetStatus == BuildStatus.ABORTED) {
                                 terminalResult = BuildExecutionResult.aborted(
@@ -408,6 +412,27 @@ public class BuildExecutionWorker {
         } catch (Exception e) {
             log.error("Error querying running builds for tracking: {}", e.getMessage());
         }
+    }
+
+    @Autowired(required = false)
+    private BuildLogCollector buildLogCollector;
+
+    private String resolveCompletedImageTag(Build build) {
+        if (build.getImageTag() != null && !build.getImageTag().isBlank()) {
+            return build.getImageTag().trim();
+        }
+        String logText = null;
+        if (buildLogCollector != null && build.getUser() != null) {
+            try {
+                BuildLogChunk chunk = buildLogCollector.readLogs(build.getUser().getId(), build.getId(), 0, 5000);
+                if (chunk != null && chunk.getLines() != null) {
+                    logText = String.join("\n", chunk.getLines());
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        List<String> candidates = BuildDockerImageExtractor.extractCandidateImageRefs(build, logText);
+        return candidates.isEmpty() ? null : candidates.get(0);
     }
 
     private BuildStatus resolveTerminalStatus(String result) {

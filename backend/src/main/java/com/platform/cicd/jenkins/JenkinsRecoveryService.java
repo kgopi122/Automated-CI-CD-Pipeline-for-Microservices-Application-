@@ -90,7 +90,9 @@ public class JenkinsRecoveryService {
             staleBuilds.addAll(buildRepository.findStaleTriggeringBuilds(BuildStatus.CANCELLATION_REQUESTED, threshold));
         } catch (Exception ignored) {
         }
-        log.info("Identified {} stale in-flight build(s) older than {} seconds", staleBuilds.size(), timeout.toSeconds());
+        if (!staleBuilds.isEmpty()) {
+            log.info("Identified {} stale in-flight build(s) older than {} seconds", staleBuilds.size(), timeout.toSeconds());
+        }
 
         List<Build> recoveredBuilds = new ArrayList<>();
         for (Build stale : staleBuilds) {

@@ -1091,6 +1091,110 @@ public class JenkinsApiClient {
         }
     }
 
+    /**
+     * Queries the Jenkins controller's `/computer/api/json` endpoint to detect the actual
+     * operating system of the Jenkins execution node(s).
+     * Never infers OS from the Spring Boot server's own JVM/OS and never defaults UNKNOWN to LINUX.
+     */
+    @SuppressWarnings("unchecked")
+    public JenkinsNodeInfo detectExecutionEnvironment() {
+        String url = config.getCleanBaseUrl()
+                + "/computer/api/json?tree=computer[displayName,offline,idle,monitorData[hudson.node_monitors.ArchitectureMonitor]]";
+        try {
+            ResponseEntity<Map> response = restTemplate.exchange(
+                    url,
+                    HttpMethod.GET,
+                    new HttpEntity<>(createJsonHeaders()),
+                    Map.class
+            );
+            Map<String, Object> body = response.getBody();
+            if (body == null || !(body.get("computer") instanceof List<?> computers) || computers.isEmpty()) {
+                return JenkinsNodeInfo.builder()
+                        .environment(JenkinsExecutionEnvironment.UNKNOWN)
+                        .online(false)
+                        .detectionSource("JENKINS_COMPUTER_API")
+                        .diagnosticMessage("Jenkins /computer/api/json returned no execution nodes.")
+                        .build();
+            }
+
+            Map<String, Object> selectedNode = null;
+            for (Object item : computers) {
+                if (item instanceof Map<?, ?> raw) {
+                    Map<String, Object> node = (Map<String, Object>) raw;
+                    if (!Boolean.TRUE.equals(node.get("offline"))) {
+                        selectedNode = node;
+                        break;
+                    }
+                    if (selectedNode == null) {
+                        selectedNode = node;
+                    }
+                }
+            }
+
+            if (selectedNode == null) {
+                return JenkinsNodeInfo.builder()
+                        .environment(JenkinsExecutionEnvironment.UNKNOWN)
+                        .online(false)
+                        .detectionSource("JENKINS_COMPUTER_API")
+                        .diagnosticMessage("No valid Jenkins node metadata found.")
+                        .build();
+            }
+
+            String displayName = selectedNode.get("displayName") != null
+                    ? String.valueOf(selectedNode.get("displayName"))
+                    : "Built-In Node";
+            boolean online = !Boolean.TRUE.equals(selectedNode.get("offline"));
+            String archMonitor = null;
+            if (selectedNode.get("monitorData") instanceof Map<?, ?> monitorData) {
+                Object rawArch = monitorData.get("hudson.node_monitors.ArchitectureMonitor");
+                if (rawArch != null) {
+                    archMonitor = String.valueOf(rawArch);
+                }
+            }
+
+            JenkinsExecutionEnvironment env = classifyOsArchitecture(displayName, archMonitor);
+            String diag = env == JenkinsExecutionEnvironment.UNKNOWN
+                    ? "Jenkins node '" + displayName + "' did not report ArchitectureMonitor OS metadata (online=" + online + "). Select execution environment manually."
+                    : "Detected Jenkins node '" + displayName + "' (" + archMonitor + ")";
+
+            return JenkinsNodeInfo.builder()
+                    .environment(env)
+                    .nodeName(displayName)
+                    .osDescription(archMonitor)
+                    .architecture(archMonitor)
+                    .online(online)
+                    .detectionSource("JENKINS_COMPUTER_API")
+                    .diagnosticMessage(diag)
+                    .build();
+        } catch (Exception e) {
+            log.warn("Failed to detect Jenkins agent OS from {}: {}", url, e.getMessage());
+            return JenkinsNodeInfo.builder()
+                    .environment(JenkinsExecutionEnvironment.UNKNOWN)
+                    .online(false)
+                    .detectionSource("JENKINS_COMPUTER_API")
+                    .diagnosticMessage("Unable to query Jenkins node OS: " + e.getMessage())
+                    .build();
+        }
+    }
+
+    public static JenkinsExecutionEnvironment classifyOsArchitecture(String displayName, String archMonitor) {
+        if (archMonitor == null || archMonitor.isBlank()) {
+            return JenkinsExecutionEnvironment.UNKNOWN;
+        }
+        String lowerArch = archMonitor.toLowerCase(java.util.Locale.ROOT);
+        String lowerName = displayName != null ? displayName.toLowerCase(java.util.Locale.ROOT) : "";
+        if (lowerArch.contains("windows")) {
+            return JenkinsExecutionEnvironment.WINDOWS;
+        }
+        if (lowerArch.contains("linux") || lowerArch.contains("mac") || lowerArch.contains("darwin")) {
+            if (lowerName.contains("docker") || lowerName.contains("container")) {
+                return JenkinsExecutionEnvironment.DOCKER_LINUX;
+            }
+            return JenkinsExecutionEnvironment.LINUX;
+        }
+        return JenkinsExecutionEnvironment.UNKNOWN;
+    }
+
     private void validateJobName(String jobName) {
         if (jobName == null || jobName.isBlank()) {
             throw new IllegalArgumentException("Job name cannot be null or blank");
